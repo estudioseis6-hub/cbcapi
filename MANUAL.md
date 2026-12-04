@@ -401,6 +401,23 @@ mezclaba IVA y Ganancias bajo una sola sugerencia (ambigua, un impuesto no tiene
 patrimonial) — se partió en dos clasificaciones separadas ("Estado - Nacional - IVA" / "Estado -
 Nacional - Ganancias"), cada una con su propia cuenta.
 
+## Bugs corregidos (3-12-2026) — pagos que se eliminan o se anulan
+1. **Borrar un pago desde Tesorería dejaba la factura como PAGO/PARCIAL.** Se anulaba el asiento
+   (Balance volvía a mostrar la deuda) pero quedaban las filas de `aplicaciones_pago`, de donde
+   Cuenta Corriente calcula el estado. Ahora `DELETE /cashflow/{id}` ejecuta las
+   `reversion_acciones` del asiento (mismo mecanismo que "Revertir todo") y además borra siempre
+   lo aplicado por ese pago. Lo mismo en `anular_echeq`.
+2. **Deshacer un pago completo no recreaba la Obligación Proyectada.** `registrar_pago` y
+   `registrar_pago_echeq` borraban la proyección sin guardarla. Ahora guardan la fila completa
+   (helper `_acciones_recrear_filas`) y al deshacer el pago se recrea. Solo vale para pagos
+   cargados desde el 3-12-2026 — los anteriores no tienen la proyección guardada.
+3. **Se podía borrar una factura con pagos parciales** (el bloqueo miraba solo `id_pago`). Ahora
+   `DELETE /operaciones/{id}` se bloquea si tiene algo en `aplicaciones_pago`.
+Además, la API ahora repite los bloqueos que ya tenía la pantalla: no deja borrar desde Tesorería
+una Obligación Proyectada ni un Cheque de Apertura.
+Probado contra un Postgres local con las mismas tablas: el código viejo fallaba estas pruebas, el
+nuevo las pasa.
+
 ## Bug de layout — tabla ancha rompía todo el ancho de la página (19-8-2026)
 Una tabla con muchas columnas (Admin → Plan de Cuentas, filtros por Nivel 1-6) hacía que **toda la
 pantalla** se estirara horizontalmente, en vez de quedar con scroll propio contenido. Causa: el
@@ -459,8 +476,9 @@ recrearla), hay que normalizar sus tipos (fechas, Decimal) antes de guardarlas**
 hoy en Parte 2.
 
 ## Prioridad 1 — Terminar de conectar `asientos`/`asiento_lineas`
-- [ ] Revisar TODOS los endpoints de eliminar por el mismo agujero que tenía `eliminar_operacion`
-  (no anulaba el asiento vinculado — ya arreglado ahí, confirmar en el resto).
+- [x] Revisar TODOS los endpoints de eliminar por el mismo agujero que tenía `eliminar_operacion`
+  — revisados (3-12-2026): todos anulan su asiento. Aparecieron 3 agujeros en los PAGOS, ya
+  corregidos (ver "Bugs corregidos 3-12-2026" en Parte 2).
 - [ ] Cheques de Apertura / Vencimientos-confirmar — revisar si falta algo.
 
 ## Prioridad 2 — Liquidaciones ↔ Balance (diseño ya cerrado, falta construir)

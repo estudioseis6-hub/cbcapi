@@ -1329,8 +1329,12 @@ def registrar_pago(p: PagoIn):
             cur.execute("SELECT COALESCE(SUM(importe),0) FROM operaciones WHERE id = ANY(%s)", (p.ids_operaciones,))
             total = cur.fetchone()["coalesce"]
             fecha = date.fromisoformat(p.fecha)
-            cur.execute("SELECT id FROM cashflow WHERE id_operacion = ANY(%s) AND confirmado = false", (p.ids_operaciones,))
-            proyectados = [r["id"] for r in cur.fetchall()]
+            # Se guardan las filas COMPLETAS de las proyecciones que este pago se lleva — si el
+            # pago después se elimina o se revierte, se recrean tal cual (sino la deuda vuelve
+            # en Balance pero desaparece del cashflow proyectado de Tesorería).
+            cur.execute("SELECT * FROM cashflow WHERE id_operacion = ANY(%s) AND confirmado = false", (p.ids_operaciones,))
+            filas_proyectadas = cur.fetchall()
+            proyectados = [r["id"] for r in filas_proyectadas]
             if proyectados:
                 cur.execute("DELETE FROM cashflow WHERE id = ANY(%s)", (proyectados,))
             # El asiento del pago: se cancela la deuda (Debe, el Pasivo baja) y baja el Fondo
@@ -1387,7 +1391,7 @@ def registrar_pago(p: PagoIn):
                  "campos": {"id_pago": None}},
                 {"tabla": "aplicaciones_pago", "where_columna": "id_cashflow", "where_valor": id_pago, "tipo": "DELETE"},
                 {"tabla": "cashflow", "where_columna": "id_asiento", "where_valor": id_asiento, "tipo": "DELETE"},
-            ])
+            ] + _acciones_recrear_filas(filas_proyectadas))
         conn.commit()
         return {"ok": True, "id_pago": id_pago, "total": total, "diferencia_tenencia": diferencia}
     finally:
@@ -1420,8 +1424,12 @@ def registrar_pago_echeq(p: PagoECheqIn):
             total = cur.fetchone()["coalesce"]
             fecha_emision = date.fromisoformat(p.fecha_emision)
             fecha_vto = date.fromisoformat(p.fecha_vencimiento)
-            cur.execute("SELECT id FROM cashflow WHERE id_operacion = ANY(%s) AND confirmado = false", (p.ids_operaciones,))
-            proyectados = [r["id"] for r in cur.fetchall()]
+            # Se guardan las filas COMPLETAS de las proyecciones que este pago se lleva — si el
+            # pago después se elimina o se revierte, se recrean tal cual (sino la deuda vuelve
+            # en Balance pero desaparece del cashflow proyectado de Tesorería).
+            cur.execute("SELECT * FROM cashflow WHERE id_operacion = ANY(%s) AND confirmado = false", (p.ids_operaciones,))
+            filas_proyectadas = cur.fetchall()
+            proyectados = [r["id"] for r in filas_proyectadas]
             if proyectados:
                 cur.execute("DELETE FROM cashflow WHERE id = ANY(%s)", (proyectados,))
             monto = abs(total)
@@ -1461,7 +1469,7 @@ def registrar_pago_echeq(p: PagoECheqIn):
                 {"tabla": "aplicaciones_pago", "where_columna": "id_cashflow", "where_valor": id_cashflow, "tipo": "DELETE"},
                 {"tabla": "cheques_emitidos", "where_columna": "id_cashflow", "where_valor": id_cashflow, "tipo": "DELETE"},
                 {"tabla": "cashflow", "where_columna": "id_asiento", "where_valor": id_asiento, "tipo": "DELETE"},
-            ])
+            ] + _acciones_recrear_filas(filas_proyectadas))
         conn.commit()
         return {"ok": True, "id_cashflow": id_cashflow, "total": total}
     finally:
@@ -1642,6 +1650,12 @@ def eliminar_operacion(id: int):
                 return {"ok": False, "error": "Operación no encontrada"}
             if row["id_pago"] is not None:
                 return {"ok": False, "error_paga": True}
+            # Una factura con pagos PARCIALES no tiene id_pago (no está paga del todo), pero sí
+            # tiene plata aplicada — si se la borra, esos pagos quedan colgados y el Titular
+            # termina con un saldo a favor que no existe. Primero hay que eliminar los pagos.
+            cur.execute("SELECT COALESCE(SUM(monto), 0) AS aplicado FROM aplicaciones_pago WHERE id_operacion = %s", (id,))
+            if float(cur.fetchone()["aplicado"]) > 0.5:
+                return {"ok": False, "detail": "Esta factura tiene pagos parciales registrados. Para eliminarla, primero eliminá esos pagos desde Tesorería."}
             cur.execute("DELETE FROM cashflow WHERE id_operacion = %s AND confirmado = false", (id,))
             cur.execute("DELETE FROM operaciones WHERE id = %s", (id,))
             # El paso que faltaba: si esta factura tenía un asiento (Gasto, IVA Crédito Fiscal,
@@ -3214,6 +3228,24 @@ def anular_echeq(id: int):
                 return {"ok": False, "error": "No es un ECheq"}
             cur.execute("UPDATE cheques_emitidos SET estado='ANULADO' WHERE id_cashflow = %s", (id,))
             cur.execute("UPDATE operaciones SET id_pago = NULL WHERE id_pago = %s", (id,))
+            # Sin esto la factura seguía figurando PAGO/PARCIAL en Cuenta Corriente (el estado
+            # se calcula desde aplicaciones_pago) aunque el cheque se anuló.
+            cur.execute("DELETE FROM aplicaciones_pago WHERE id_cashflow = %s", (id,))
+            # La proyección que el cheque se había llevado (o achicado, si fue parcial) vuelve
+            # tal cual estaba. Del resto de las acciones anotadas NO se ejecuta nada: el cheque
+            # y su fila de Tesorería quedan como registro ANULADO, no se borran.
+            if cheque["id_asiento"]:
+                cur.execute("SELECT reversion_acciones FROM asientos WHERE id = %s", (cheque["id_asiento"],))
+                fila_a = cur.fetchone()
+                for accion in ((fila_a["reversion_acciones"] if fila_a else None) or []):
+                    if accion["tabla"] != "cashflow":
+                        continue
+                    if accion["tipo"] == "INSERT":
+                        campos = accion["campos"]
+                        cur.execute(f"INSERT INTO cashflow ({', '.join(campos.keys())}) VALUES ({', '.join(['%s'] * len(campos))})", tuple(campos.values()))
+                    elif accion["tipo"] == "UPDATE" and accion["where_columna"] == "id" and accion["where_valor"] != id:
+                        campos = accion["campos"]
+                        cur.execute(f"UPDATE cashflow SET {', '.join(f'{k} = %s' for k in campos)} WHERE id = %s", (*campos.values(), accion["where_valor"]))
             cur.execute("UPDATE cashflow SET confirmado=true, importe=0 WHERE id = %s", (id,))
             # El paso que faltaba: anular el asiento de emisión (cancela la deuda al Titular,
             # sube "Valores Emitidos") — sino Balance sigue contando un cheque que se anuló.
@@ -3247,24 +3279,54 @@ def postergar_echeq(id: int, body: ReprogramarIn):
 
 @app.delete("/cashflow/{id}")
 def eliminar_cashflow(id: int):
+    """Elimina un movimiento de Tesorería deshaciendo TODO lo que tocó — no solo la fila.
+    Si el movimiento tiene un asiento con 'reversion_acciones' anotadas (pagos completos y
+    parciales, movimientos manuales, transferencias), se ejecuta exactamente eso: la factura
+    vuelve a impaga, se borra lo aplicado en aplicaciones_pago y se recrea la proyección que el
+    pago se había llevado. Es el mismo mecanismo que 'Revertir todo' de Libro Diario."""
     conn = get_conn()
     try:
         with conn.cursor() as cur:
             cur.execute("SELECT id FROM cheques_emitidos WHERE id_cashflow = %s", (id,))
             if cur.fetchone():
                 return {"ok": False, "error": "Los ECheqs no se pueden eliminar."}
-            cur.execute("SELECT id_transferencia, id_asiento FROM cashflow WHERE id = %s", (id,))
+            cur.execute("SELECT id_transferencia, id_asiento, id_operacion, id_cheque_apertura, confirmado FROM cashflow WHERE id = %s", (id,))
             row = cur.fetchone()
-            id_transf = row["id_transferencia"] if row else None
-            id_asiento = row["id_asiento"] if row else None
+            if not row:
+                return {"ok": False, "error": "Movimiento no encontrado."}
+            # Mismos bloqueos que ya muestra la pantalla — repetidos acá para que la API no
+            # dependa de que el frontend los respete.
+            if row["id_cheque_apertura"]:
+                return {"ok": False, "error": "Este cheque viene de Cheques de Apertura — se elimina desde Balance."}
+            if row["id_operacion"] and not row["confirmado"]:
+                return {"ok": False, "error": "Esta proyección viene de una factura — se elimina eliminando la factura en Cuenta Corriente."}
+            id_transf = row["id_transferencia"]
+            id_asiento = row["id_asiento"]
+
+            ids_afectados = [id]
             if id_transf:
-                cur.execute("UPDATE operaciones SET id_pago = NULL WHERE id_pago IN (SELECT id FROM cashflow WHERE id_transferencia = %s)", (id_transf,))
-                cur.execute("DELETE FROM cashflow WHERE id_transferencia = %s", (id_transf,))
-            else:
-                cur.execute("UPDATE operaciones SET id_pago = NULL WHERE id_pago = %s", (id,))
-                cur.execute("DELETE FROM cashflow WHERE id = %s", (id,))
-            # El paso que faltaba: anular el asiento vinculado (mismo para las dos patas de una
-            # transferencia, ya que comparten un solo id_asiento) — sino Balance lo sigue contando.
+                cur.execute("SELECT id FROM cashflow WHERE id_transferencia = %s", (id_transf,))
+                ids_afectados = [r["id"] for r in cur.fetchall()]
+
+            # Lo que siempre hay que deshacer de un pago, tenga o no acciones anotadas: la
+            # factura vuelve a impaga y se borra lo que este pago le había aplicado (sino Cuenta
+            # Corriente la sigue mostrando PAGO/PARCIAL mientras Balance dice que se debe).
+            cur.execute("UPDATE operaciones SET id_pago = NULL WHERE id_pago = ANY(%s)", (ids_afectados,))
+            cur.execute("DELETE FROM aplicaciones_pago WHERE id_cashflow = ANY(%s)", (ids_afectados,))
+
+            acciones = []
+            if id_asiento is not None:
+                cur.execute("SELECT reversion_acciones FROM asientos WHERE id = %s", (id_asiento,))
+                fila_a = cur.fetchone()
+                acciones = (fila_a["reversion_acciones"] if fila_a else None) or []
+
+            if acciones:
+                # Recrea proyecciones, borra la fila de cashflow, etc. — lo que el asiento anotó.
+                _ejecutar_reversion(cur, id_asiento)
+            # Red de seguridad (movimientos viejos sin acciones anotadas, o filas que las
+            # acciones no cubren): la fila se borra igual.
+            cur.execute("DELETE FROM cashflow WHERE id = ANY(%s)", (ids_afectados,))
+
             if id_asiento is not None:
                 cur.execute("""
                     UPDATE asientos SET anulado = true,
@@ -3807,6 +3869,24 @@ def _set_reversion(cur, id_asiento, acciones):
     'where_valor' casi siempre es el propio id_asiento, salvo que la acción tenga que apuntar a
     un id específico de otra tabla (ej. el id de la fila de cheques_apertura)."""
     cur.execute("UPDATE asientos SET reversion_acciones = %s WHERE id = %s", (json.dumps(acciones), id_asiento))
+
+def _acciones_recrear_filas(filas, tabla="cashflow"):
+    """Para cuando un asiento BORRA filas en el camino (ej. un pago completo que se lleva la
+    proyección de la factura): arma las acciones INSERT que las recrean tal cual estaban si
+    algún día se revierte. Normaliza fechas y Decimal antes de guardarlas — json.dumps no
+    los convierte solo y _set_reversion se rompería en silencio."""
+    acciones = []
+    for fila in filas:
+        campos = {}
+        for k, v in fila.items():
+            if hasattr(v, "isoformat"):
+                campos[k] = v.isoformat()
+            elif hasattr(v, "__float__") and not isinstance(v, (int, float, bool)):
+                campos[k] = float(v)
+            else:
+                campos[k] = v
+        acciones.append({"tabla": tabla, "where_columna": "id", "where_valor": None, "tipo": "INSERT", "campos": campos})
+    return acciones
 
 @app.post("/asientos")
 def crear_asiento(a: AsientoIn):
