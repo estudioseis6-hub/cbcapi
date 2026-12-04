@@ -436,6 +436,69 @@ validación al backend.
 
 ---
 
+# PARTE 2.5 — CÓMO ARMA EMI EL BALANCE HOY (CBC viejo en Excel) — base para el CBC nuevo
+Relevado el 3/4-12-2026 sobre los archivos reales de Entre Vías S.A. (Tavlon), CUIT 30-71799819-3:
+`CBC_2S_2026_Tavlon1.xlsm` (CBC viejo, en uso) y `11_2026_Entrevias_Balance_.xlsm` (balance a oct-2026).
+El ejercicio de Tavlon va de noviembre a octubre (abrió en nov-2025; antes hubo una etapa de Obra).
+
+## Las 4 fuentes del balance
+| Fuente | Qué aporta | Cómo entra hoy |
+|---|---|---|
+| CBC viejo — hoja Caja-Banco | movimientos de contado (no fueron a Cta Cte) | lotes por familia |
+| CBC viejo — hoja CtasCtes | compras, pagos y saldos con proveedores | lotes por familia |
+| Subdiario de ventas (Google Sheets, hoja Balances) | ventas F/I, IVA, INA, invitaciones, errores de adición, tarjetas/MP pendientes, deudores, señas | asiento de ventas |
+| Archivo de liquidación de sueldos (aparte) | sueldos y cargas | asiento de sueldos |
+El CBC viejo NO sirve para ventas: solo tiene el efectivo rendido. Único cruce CBC ↔ subdiario: el efectivo por ventas que
+entró al CBC ("Ingre. x Vtas.") tiene que coincidir con el rendido en efectivo del subdiario.
+
+## El método: "imputaciones directas" por lotes (partida doble a mano)
+- Lote de contado: en Caja-Banco filtra el mes, deja solo lo que NO fue a Cta Cte, filtra la familia (col. W = sub-rubro,
+  ej. Gastos Bancarios), toma el subtotal y lo carga en la hoja Ingresos-Egresos del balance (mueve el fondo en Patrimonio
+  Detallado). La ecuación se descuadra ("bajó el banco, ¿por qué?") y la cierra cargando lo mismo en el Cuadro de Resultados.
+- Lote de Cta Cte, por familia (ej. Alimentos): en CtasCtes filtra col. K (total del mes) y col. L (titulares de la familia).
+  Asiento: Debe Costo de Alimentos (subtotal) + IVA Crédito Fiscal + Percepciones / Haber fondos por los pagos (efectivo,
+  banco, valores emitidos) / Haber "Proveedores de Alimentos a Pagar" = compras − pagos. Si todo está bien, la ecuación da 0.
+- La ecuación de control vive en `_Patrimonio Detallado`, fila 370 ("ECUACIÓN CONTABLE EN CERO") = PN según balance
+  (aportes + resultados acumulados − distribuciones) − (Activos + Pasivos). Oct-2026 da −$11.400 ≈ 0.
+- Sin diferencia de inventario por ahora.
+
+## Conceptos del CBC viejo y cómo quedan en el nuevo
+- Caja-Banco col. AM "¿es formal?" (1 sí / 2 no): si es formal obliga a ir a Cta Cte. Col. AN: informal pero con saldo
+  (no contado, ej. Hielos Cubetto) también va a su Cta Cte. Col. AO: "¿lo cargaste en Cta Cte?" — control contra mentirle
+  al sistema (cartel en Y16; hoja "Controles de Registro" compara pagos por caja vs por cta cte, mes por mes y por fondo).
+  → En el CBC nuevo AM y AN ya están en la Regla de Oro (genera_cc / informal con saldo). AO desaparece: el pago se carga
+  una sola vez desde Cuenta Corriente y genera solo el movimiento de Tesorería.
+- Cuentas corrientes COLECTIVAS (Varios Alimentos / Varios Bebidas / Varios Varios) para facturas formales pagadas de contado
+  a titulares eventuales: existían para tener todas las facturas para la DDJJ de IVA. Decisión (Emi, 4-12-2026): NO se
+  traen al CBC nuevo — "otro mundo": Mis Comprobantes de ARCA, carga por imagen (FacturIA). Falta en el nuevo una
+  "factura de contado" (factura + pago en un paso).
+- Banco f / Banco i: solo nombres viejos de dos bancos posibles (muchos usan Banco i para Mercado Pago). Sin significado contable.
+- INA = Ingresos No Asignados (resuelto, era pregunta abierta): el IVA cobrado en ventas sin tique que no se deposita.
+  No es venta (la venta es la misma con o sin tique): se resta arriba junto al IVA (Deducciones Impositivas) y vuelve a
+  sumar abajo como línea propia entre Resultado Bruto y Otros Ingresos. Ejemplo del vino de $121.
+- Equivalente en el CBC nuevo del lote de Cta Cte: cada titular tiene cuenta de pasivo (su "familia", ej. Proveedores de
+  Alimentos) y cuenta de gasto por defecto. Control a construir: suma de saldos de Cta Cte de los titulares de una familia
+  = saldo de esa cuenta de pasivo en Balance.
+- Los calendarios de tarjetas de la hoja Libros y los vínculos externos viejos del balance (Dominga, Moshi, etc.) son basura.
+
+## Hallazgos sobre los archivos de Tavlon (para que Emi revise)
+- Error en `_Sintesis del Ejercicio`, cuadro "4- Evolución del PN": aportes de dic-2025 tipeados (V165 = 21.300.000) cuando
+  según Patrimonio Detallado fueron 26.775.xxx (falta el aporte de Pili/Santi de 5,476M). Por eso el Extracto Mensual
+  muestra PN anterior −183,47M en vez de −177,995M. Arreglo: fórmula como O165 (variación de fila 316 de Patrimonio).
+  AJ165 y AQ165 también están tipeados (hoy coinciden).
+- La caja en pesos da muy negativa en el CBC (≈ −117M): según Tesorería faltan registrar aportes de capital.
+- La razón social es Entre Vías S.A. (no SRL).
+
+## Pendiente de charlar (Emi)
+- Devengamiento de cuentas mensuales no pagadas ni facturadas (aviso "faltan devengar cuentas mensuales").
+- Columnas F / E / I (y una cuarta) de Patrimonio Detallado (DA:DD).
+- Valuación de dólares al cierre y diferencia por tenencia.
+- Tarjetas: Payway / Getnet, cobrado con tarjeta en el mes vs acreditado → Tarjetas Pendientes de Acreditación.
+- Cómo entra el archivo de sueldos al balance.
+- Correspondencia fija (o no) entre las 282 cuentas del CBC viejo y las líneas del Cuadro de Resultados.
+- Multi-empresa: un solo sistema con empresa en cada registro + usuarios/roles (modelo ARCA/home banking). Emi está de
+  acuerdo con la dirección; decidir antes de cargar un segundo cliente real.
+
 # PARTE 3 — PENDIENTES (lista viva, actualizar seguido)
 
 ## Criterio de diseño: guardado explícito, no automático
@@ -523,7 +586,7 @@ contenedores del neto — ver punto de arriba).
 - [ ] Circuito F (de Tomy) — sin revisar si genera asientos correctamente.
 - [ ] Confirmar con Tomy el detalle de `CircuitoF.js`/`CargaAutomatica.js` antes de tocarlos.
 - [ ] Reconsiderar si el mes de corte debería bloquear la carga de Saldos Iniciales en otro mes.
-- [ ] Definir qué es la cuenta "Ina" (Resultados, Nivel 2) — preguntarle a Emi antes de tocarla.
+- [x] Definir qué es la cuenta "Ina" — resuelto: Ingresos No Asignados (ver Parte 2.5).
 - [ ] Decidir cómo mostrar "IVA Crédito Fiscal" (vive en Activo, se quiere ver junto a Pasivo).
 
 ## Visión a futuro (no tocar todavía, solo para tener en mente)
