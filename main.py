@@ -3366,8 +3366,17 @@ def actualizar_cashflow(id: int, c: CashflowUpdateIn):
                             lineas = [(row["cod_cuenta"], monto, 0, None), (cuenta_fondo, 0, monto, None)]
                         else:
                             lineas = [(cuenta_fondo, monto, 0, None), (row["cod_cuenta"], 0, monto, None)]
+                        # Antes de reescribir, se guarda a qué cuenta real (id_cuenta) apuntaba cada
+                        # línea: hay líneas cargadas por Carga Masiva cuyo texto no coincide con el nombre
+                        # exacto del plan (ej. "Gatos Generales de Obra"), pero que sí estaban vinculadas
+                        # a la cuenta correcta. Sin esto, al editar el importe quedaban huérfanas.
+                        cur.execute("SELECT cuenta_patrimonial, id_cuenta FROM asiento_lineas WHERE id_asiento = %s AND id_cuenta IS NOT NULL", (row["id_asiento"],))
+                        ids_previos = {l["cuenta_patrimonial"]: l["id_cuenta"] for l in cur.fetchall()}
                         cur.execute("DELETE FROM asiento_lineas WHERE id_asiento = %s", (row["id_asiento"],))
                         _agregar_lineas_asiento(cur, row["id_asiento"], lineas)
+                        for cuenta_texto, id_cuenta_previo in ids_previos.items():
+                            cur.execute("UPDATE asiento_lineas SET id_cuenta = %s WHERE id_asiento = %s AND cuenta_patrimonial = %s AND id_cuenta IS NULL",
+                                        (id_cuenta_previo, row["id_asiento"], cuenta_texto))
                 cur.execute("UPDATE cashflow SET importe=%s WHERE id=%s", (c.importe, id))
             if c.fecha is not None:
                 fecha = date.fromisoformat(c.fecha)
