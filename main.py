@@ -17,6 +17,21 @@ import uuid
 
 app = FastAPI()
 
+@app.on_event("startup")
+def _esquema_compensaciones():
+    """Crea (si falta) lo necesario para compensar en cuenta corriente sin mover plata."""
+    try:
+        conn = get_conn()
+        with conn.cursor() as cur:
+            cur.execute("""
+                CREATE TABLE IF NOT EXISTS compensaciones (id serial PRIMARY KEY, fecha date, id_titular text, detalle text, id_asiento int);
+                ALTER TABLE aplicaciones_pago ADD COLUMN IF NOT EXISTS id_compensacion int;
+                ALTER TABLE aplicaciones_pago ALTER COLUMN id_cashflow DROP NOT NULL;
+            """)
+        conn.commit(); conn.close()
+    except Exception as e:
+        print("esquema compensaciones:", e)
+
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
@@ -830,13 +845,19 @@ def get_estado_cuenta(id_titular: int):
             """, (str(id_titular),))
             compras = cur.fetchall()
 
+            # Pagos con plata (cashflow) y compensaciones (NC/ajustes contra facturas, sin plata).
+            # De una compensación se muestra solo la línea que cancela la deuda: la del crédito
+            # consumido (NC/ajuste) es la contracara y no se lista aparte.
             cur.execute("""
-                SELECT ap.id, ap.id_operacion, ap.fecha, ap.monto, c.detalle,
-                       che.nro_cheque, che.fecha_vencimiento
+                SELECT ap.id, ap.id_operacion, ap.fecha, ap.monto,
+                       COALESCE(c.detalle, comp.detalle, 'Compensación en cuenta corriente') AS detalle,
+                       che.nro_cheque, che.fecha_vencimiento, ap.id_compensacion
                 FROM aplicaciones_pago ap
-                JOIN cashflow c ON c.id = ap.id_cashflow
+                JOIN operaciones op ON op.id = ap.id_operacion AND op.importe > 0
+                LEFT JOIN cashflow c ON c.id = ap.id_cashflow
+                LEFT JOIN compensaciones comp ON comp.id = ap.id_compensacion
                 LEFT JOIN cheques_emitidos che ON che.id_cashflow = c.id
-                WHERE ap.id_operacion IN (SELECT id FROM operaciones WHERE id_titular = %s)
+                WHERE op.id_titular = %s AND (ap.id_cashflow IS NOT NULL OR ap.id_compensacion IS NOT NULL)
             """, (str(id_titular),))
             pagos = cur.fetchall()
 
@@ -844,7 +865,7 @@ def get_estado_cuenta(id_titular: int):
             numero_por_operacion = {c["id"]: c["numero"] for c in compras}
             pagos_por_operacion = {}
             for p in pagos:
-                ref = f"ECheq {p['nro_cheque']}" if p["nro_cheque"] else f"Transferencia {str(p['fecha'])}"
+                ref = f"ECheq {p['nro_cheque']}" if p["nro_cheque"] else (f"Compensación {str(p['fecha'])}" if p.get("id_compensacion") else f"Transferencia {str(p['fecha'])}")
                 pagos_por_operacion.setdefault(p["id_operacion"], []).append(ref)
             for c in compras:
                 movs.append({
@@ -860,7 +881,7 @@ def get_estado_cuenta(id_titular: int):
             for p in pagos:
                 movs.append({
                     "tipo_mov": "PAGO", "fecha": str(p["fecha"]),
-                    "numero": p["nro_cheque"] or "", "tipo_comprobante": "ECheq" if p["nro_cheque"] else "Transferencia",
+                    "numero": p["nro_cheque"] or "", "tipo_comprobante": "ECheq" if p["nro_cheque"] else ("Compensación" if p.get("id_compensacion") else "Transferencia"),
                     "detalle": p["detalle"], "importe": -abs(float(p["monto"])),
                     "id_operacion": p["id_operacion"],
                     "aplicado_a": numero_por_operacion.get(p["id_operacion"]) or None,
@@ -990,6 +1011,13 @@ def _crear_comprobante(cur, c: ComprobanteIn):
     cuenta_pasivo = row_titular.get("cuenta_patrimonial")
     cuentas_aprobadas = {row_titular.get("nivel4")} | {row_titular.get(f"cod{i}") for i in range(1, 11)}
     cuentas_aprobadas.discard(None)
+    # El tipo "Ajuste" (admite_negativos) imputa siempre contra las cuentas de ajuste de
+    # Operaciones Extraordinarias — esas no se aprueban titular por titular.
+    cur.execute("SELECT admite_negativos FROM tipos_comprobante WHERE id = %s", (c.id_tipo_comprobante,))
+    _ft = cur.fetchone()
+    es_ajuste = bool(_ft and _ft["admite_negativos"])
+    if es_ajuste:
+        cuentas_aprobadas |= set(CUENTAS_AJUSTE_CC)
     if c.cuenta_gasto_override and c.cuenta_gasto_override not in cuentas_aprobadas:
         return {"ok": False, "cuenta_no_aprobada": True}
     cuenta_gasto = c.cuenta_gasto_override or row_titular.get("nivel4")
@@ -1053,6 +1081,14 @@ def _crear_comprobante(cur, c: ComprobanteIn):
     """, (fecha, fecha_compra, str(c.id_titular), c.id_tipo_comprobante, c.numero_comprobante, c.descripcion, (-importe if es_nota_credito else importe), fecha.month,
           c.subtotal, c.exento, c.iva_105, c.iva_21, c.iva_27, c.perc_iva, c.perc_iibb, c.perc_otras, c.sin_factura, es_informal, id_asiento))
     id_operacion = cur.fetchone()["id"]
+    if es_ajuste:
+        # Un Ajuste no se paga ni se cobra: es una corrección que se compensa contra facturas
+        # o pagos del mismo titular (ver /compensar). No genera proyección en Tesorería.
+        _set_reversion(cur, id_asiento, [
+            {"tabla": "aplicaciones_pago", "where_columna": "id_operacion", "where_valor": id_operacion, "tipo": "DELETE"},
+            {"tabla": "operaciones", "where_columna": "id", "where_valor": id_operacion, "tipo": "DELETE"},
+        ])
+        return {"ok": True, "id_operacion": id_operacion, "proyectado": False, "es_ajuste": True}
     id_fondo = c.id_fondo
     if id_fondo:
         cur.execute("SELECT tipo FROM fondos WHERE id = %s", (id_fondo,))
@@ -1292,6 +1328,127 @@ def get_balance(mes: Optional[int] = None):
                 ORDER BY p.niv1, p.niv2, p.niv3, p.niv4, p.niv5
             """)
             return cur.fetchall()
+    finally:
+        conn.close()
+
+# Cuentas de resultado para ajustes de cuenta corriente (Operaciones Extraordinarias).
+# Positivo: se deja de deber algo (ganancia). Negativo: se debe/perdió algo (pérdida).
+CUENTAS_AJUSTE_CC = ["Ajustes Positivos de Proveedores", "Ajustes Negativos de Proveedores"]
+
+class CompensarIn(BaseModel):
+    fecha: str
+    id_titular: int
+    detalle: Optional[str] = None
+    ids_operaciones: list[int] = []   # comprobantes del titular: facturas (+) y NC/ajustes (−)
+    ids_pagos: list[int] = []         # pagos a cuenta (cashflow) con saldo sin aplicar
+
+@app.post("/compensar")
+def compensar(c: CompensarIn):
+    """Compensa en cuenta corriente, sin mover plata: lo que el titular tiene a favor (notas de
+    crédito, ajustes en negativo, pagos a cuenta sin aplicar) cancela lo que se debe (facturas,
+    ajustes en positivo), de la más vieja a la más nueva. No genera asiento contable — cada
+    comprobante y cada pago ya movió la cuenta de Proveedores cuando se cargó —, solo deja
+    registrado qué cancela a qué (aplicaciones_pago), igual que la columna "fecha de pago" del
+    CBC viejo. Lo que no alcanza a cubrirse queda como saldo."""
+    conn = get_conn()
+    try:
+        with conn.cursor() as cur:
+            fecha = date.fromisoformat(c.fecha)
+            saldo_op = """SELECT o.id, o.fecha, o.importe,
+                       ABS(o.importe) - COALESCE((SELECT SUM(monto) FROM aplicaciones_pago WHERE id_operacion = o.id), 0) AS saldo
+                FROM operaciones o WHERE o.id = ANY(%s) AND o.id_titular = %s ORDER BY o.fecha, o.id"""
+            cur.execute(saldo_op, (c.ids_operaciones or [0], str(c.id_titular)))
+            ops = cur.fetchall()
+            if len(ops) != len(set(c.ids_operaciones)):
+                raise HTTPException(status_code=400, detail="Algún comprobante no existe o no es de este titular.")
+            debitos = [dict(o) for o in ops if float(o["importe"]) > 0 and float(o["saldo"]) > 0.005]
+            creditos = [dict(o, origen="op") for o in ops if float(o["importe"]) < 0 and float(o["saldo"]) > 0.005]
+            if c.ids_pagos:
+                cur.execute("""SELECT c.id, c.fecha, ABS(c.importe) - COALESCE((SELECT SUM(monto) FROM aplicaciones_pago WHERE id_cashflow = c.id), 0) AS saldo
+                    FROM cashflow c WHERE c.id = ANY(%s) AND c.id_titular = %s AND c.confirmado = true AND c.importe < 0
+                    ORDER BY c.fecha, c.id""", (c.ids_pagos, str(c.id_titular)))
+                pagos = cur.fetchall()
+                if len(pagos) != len(set(c.ids_pagos)):
+                    raise HTTPException(status_code=400, detail="Algún pago no existe, no es de este titular o no es un pago.")
+                creditos += [dict(p, origen="pago") for p in pagos if float(p["saldo"]) > 0.005]
+            if not debitos or not creditos:
+                raise HTTPException(status_code=400, detail="Para compensar hace falta al menos algo que se deba y algo a favor, con saldo.")
+            id_asiento = _crear_asiento(cur, "COMPENSACION", c.detalle or f"Compensación en cuenta corriente — Titular #{c.id_titular}", fecha)
+            cur.execute("INSERT INTO compensaciones (fecha, id_titular, detalle, id_asiento) VALUES (%s, %s, %s, %s) RETURNING id",
+                        (fecha, str(c.id_titular), c.detalle, id_asiento))
+            id_comp = cur.fetchone()["id"]
+            aplicado = 0.0
+            ci = 0
+            for d in debitos:
+                falta = round(float(d["saldo"]), 2)
+                while falta > 0.005 and ci < len(creditos):
+                    cr = creditos[ci]
+                    disp = round(float(cr["saldo"]), 2)
+                    m = round(min(falta, disp), 2)
+                    cur.execute("INSERT INTO aplicaciones_pago (id_operacion, id_cashflow, monto, fecha, id_compensacion) VALUES (%s, %s, %s, %s, %s)",
+                                (d["id"], cr["id"] if cr["origen"] == "pago" else None, m, fecha, id_comp))
+                    if cr["origen"] == "op":
+                        # el crédito (NC / ajuste) queda consumido por lo que cubrió
+                        cur.execute("INSERT INTO aplicaciones_pago (id_operacion, id_cashflow, monto, fecha, id_compensacion) VALUES (%s, NULL, %s, %s, %s)",
+                                    (cr["id"], m, fecha, id_comp))
+                    falta = round(falta - m, 2)
+                    cr["saldo"] = round(disp - m, 2)
+                    aplicado += m
+                    if cr["saldo"] <= 0.005:
+                        ci += 1
+            # Las proyecciones (Tesorería) de lo que quedó totalmente cancelado ya no corresponden.
+            ids_cerrados = []
+            for o in debitos + [x for x in creditos if x["origen"] == "op"]:
+                cur.execute("SELECT ABS(importe) - COALESCE((SELECT SUM(monto) FROM aplicaciones_pago WHERE id_operacion = %s), 0) AS s FROM operaciones WHERE id = %s", (o["id"], o["id"]))
+                if float(cur.fetchone()["s"]) <= 0.5:
+                    ids_cerrados.append(o["id"])
+            filas_proyectadas = []
+            if ids_cerrados:
+                cur.execute("SELECT * FROM cashflow WHERE id_operacion = ANY(%s) AND confirmado = false", (ids_cerrados,))
+                filas_proyectadas = cur.fetchall()
+                if filas_proyectadas:
+                    cur.execute("DELETE FROM cashflow WHERE id = ANY(%s)", ([f["id"] for f in filas_proyectadas],))
+            _set_reversion(cur, id_asiento, [
+                {"tabla": "aplicaciones_pago", "where_columna": "id_compensacion", "where_valor": id_comp, "tipo": "DELETE"},
+                {"tabla": "compensaciones", "where_columna": "id", "where_valor": id_comp, "tipo": "DELETE"},
+            ] + _acciones_recrear_filas(filas_proyectadas))
+        conn.commit()
+        return {"ok": True, "id_compensacion": id_comp, "id_asiento": id_asiento, "compensado": round(aplicado, 2)}
+    finally:
+        conn.close()
+
+@app.get("/control_cuentas_corrientes")
+def control_cuentas_corrientes():
+    """Alerta de control: el saldo de cada proveedor tiene que ser igual a la suma de sus
+    facturas impagas. Si no lo es, hay algo a favor sin aplicar (NC, ajustes en negativo o pagos
+    a cuenta) que hay que compensar — o un error de carga. Lista solo los titulares con
+    diferencia."""
+    conn = get_conn()
+    try:
+        with conn.cursor() as cur:
+            cur.execute("""
+                WITH ops AS (
+                    SELECT o.id_titular::text AS idt, o.importe,
+                           ABS(o.importe) - COALESCE((SELECT SUM(monto) FROM aplicaciones_pago WHERE id_operacion = o.id), 0) AS saldo
+                    FROM operaciones o
+                ), pg AS (
+                    SELECT c.id_titular::text AS idt,
+                           ABS(c.importe) - COALESCE((SELECT SUM(monto) FROM aplicaciones_pago WHERE id_cashflow = c.id), 0) AS saldo
+                    FROM cashflow c JOIN titulares t ON t.id::text = c.id_titular::text
+                    WHERE c.confirmado = true AND c.importe < 0 AND c.cod_cuenta = t.cuenta_patrimonial
+                )
+                SELECT t.id, t.nombre,
+                       ROUND(COALESCE((SELECT SUM(saldo) FROM ops WHERE idt = t.id::text AND importe > 0), 0)::numeric, 2) AS facturas_impagas,
+                       ROUND(COALESCE((SELECT SUM(saldo) FROM ops WHERE idt = t.id::text AND importe < 0), 0)::numeric, 2) AS creditos_sin_aplicar,
+                       ROUND(COALESCE((SELECT SUM(saldo) FROM pg WHERE idt = t.id::text), 0)::numeric, 2) AS pagos_sin_aplicar
+                FROM titulares t
+            """)
+            filas = []
+            for f in cur.fetchall():
+                imp, cr, pa = float(f["facturas_impagas"]), float(f["creditos_sin_aplicar"]), float(f["pagos_sin_aplicar"])
+                if cr > 0.5 or pa > 0.5:
+                    filas.append({**f, "saldo": round(imp - cr - pa, 2), "diferencia": round(cr + pa, 2)})
+            return filas
     finally:
         conn.close()
 
