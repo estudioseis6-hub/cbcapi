@@ -1446,7 +1446,7 @@ def control_cuentas_corrientes():
             filas = []
             for f in cur.fetchall():
                 imp, cr, pa = float(f["facturas_impagas"]), float(f["creditos_sin_aplicar"]), float(f["pagos_sin_aplicar"])
-                if cr > 0.5 or pa > 0.5:
+                if abs(cr) > 0.5 or abs(pa) > 0.5:
                     filas.append({**f, "saldo": round(imp - cr - pa, 2), "diferencia": round(cr + pa, 2)})
             return filas
     finally:
