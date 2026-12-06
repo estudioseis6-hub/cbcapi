@@ -851,7 +851,7 @@ def get_estado_cuenta(id_titular: int):
             cur.execute("""
                 SELECT ap.id, ap.id_operacion, ap.fecha, ap.monto,
                        COALESCE(c.detalle, comp.detalle, 'Compensación en cuenta corriente') AS detalle,
-                       che.nro_cheque, che.fecha_vencimiento, ap.id_compensacion
+                       che.nro_cheque, che.fecha_vencimiento, ap.id_compensacion, c.detalle AS detalle_cf
                 FROM aplicaciones_pago ap
                 JOIN operaciones op ON op.id = ap.id_operacion AND op.importe > 0
                 LEFT JOIN cashflow c ON c.id = ap.id_cashflow
@@ -865,7 +865,7 @@ def get_estado_cuenta(id_titular: int):
             numero_por_operacion = {c["id"]: c["numero"] for c in compras}
             pagos_por_operacion = {}
             for p in pagos:
-                ref = f"ECheq {p['nro_cheque']}" if p["nro_cheque"] else (f"Compensación {str(p['fecha'])}" if p.get("id_compensacion") else f"Transferencia {str(p['fecha'])}")
+                ref = f"ECheq {p['nro_cheque']}" if p["nro_cheque"] else (f"Compensación {str(p['fecha'])}" if p.get("id_compensacion") and not p.get("detalle_cf") else f"Transferencia {str(p['fecha'])}")
                 pagos_por_operacion.setdefault(p["id_operacion"], []).append(ref)
             for c in compras:
                 movs.append({
@@ -881,7 +881,7 @@ def get_estado_cuenta(id_titular: int):
             for p in pagos:
                 movs.append({
                     "tipo_mov": "PAGO", "fecha": str(p["fecha"]),
-                    "numero": p["nro_cheque"] or "", "tipo_comprobante": "ECheq" if p["nro_cheque"] else ("Compensación" if p.get("id_compensacion") else "Transferencia"),
+                    "numero": p["nro_cheque"] or "", "tipo_comprobante": "ECheq" if p["nro_cheque"] else ("Compensación" if p.get("id_compensacion") and not p.get("detalle_cf") else "Transferencia"),
                     "detalle": p["detalle"], "importe": -abs(float(p["monto"])),
                     "id_operacion": p["id_operacion"],
                     "aplicado_a": numero_por_operacion.get(p["id_operacion"]) or None,
@@ -1449,6 +1449,110 @@ def control_cuentas_corrientes():
                 if abs(cr) > 0.5 or abs(pa) > 0.5:
                     filas.append({**f, "saldo": round(imp - cr - pa, 2), "diferencia": round(cr + pa, 2)})
             return filas
+    finally:
+        conn.close()
+
+class LineaExtraIn(BaseModel):
+    cuenta: str
+    monto: float          # positivo = Debe (gasto: intereses, envío), negativo = Haber
+
+class PagoLibreIn(BaseModel):
+    fecha: str                        # fecha del pago (o de entrega del cheque)
+    id_titular: int
+    cod_cuenta: str                   # cuenta del pasivo del titular
+    id_fondo: int
+    monto: float                      # dinero que sale del fondo
+    extras: list[LineaExtraIn] = []   # parte del dinero que NO cancela deuda (intereses, envío)
+    ids_aplicar: list[int] = []       # comprobantes a cancelar, en este orden (el último puede quedar parcial)
+    detalle: str = ""
+    nro_cheque: Optional[str] = None
+    fecha_debito: Optional[str] = None   # si es cheque: día en que lo debitó el banco
+
+@app.post("/pago_libre")
+def pago_libre(p: PagoLibreIn):
+    """Pago a un titular por un importe cualquiera (no necesariamente el total de sus facturas):
+    cancela deuda en el orden indicado — el último comprobante puede quedar parcial — y lo que
+    sobra queda como pago a cuenta, para compensar después (/compensar). Admite cheque (cancela
+    la deuda al entregarlo y baja el banco el día del débito) y líneas extra (intereses, envío)
+    que salen del mismo dinero pero van a gasto. Pensado para la migración desde el CBC viejo."""
+    conn = get_conn()
+    try:
+        with conn.cursor() as cur:
+            fecha = date.fromisoformat(p.fecha)
+            monto = round(abs(p.monto), 2)
+            extras = [(e.cuenta, round(e.monto, 2)) for e in p.extras if abs(e.monto) > 0.004]
+            deuda = round(monto - sum(m for _, m in extras), 2)
+            cur.execute("SELECT cuenta_patrimonial, nombre FROM fondos WHERE id = %s", (p.id_fondo,))
+            ff = cur.fetchone()
+            cuenta_fondo = (ff["cuenta_patrimonial"] if ff else None) or (ff["nombre"] if ff else f"Fondo #{p.id_fondo}")
+            es_cheque = bool(p.nro_cheque)
+            haber = _cuenta(cur, "VALORES_EMITIDOS") if es_cheque else cuenta_fondo
+            id_asiento = _crear_asiento(cur, "PAGO_ECHEQ" if es_cheque else "PAGO", p.detalle or f"Pago a Titular #{p.id_titular}", fecha)
+            lineas = [(p.cod_cuenta, deuda, 0, p.detalle)] if deuda > 0 else [(p.cod_cuenta, 0, -deuda, p.detalle)] if deuda < 0 else []
+            for cta, m in extras:
+                lineas.append((cta, m, 0, p.detalle) if m > 0 else (cta, 0, -m, p.detalle))
+            lineas.append((haber, 0, monto, p.detalle))
+            _agregar_lineas_asiento(cur, id_asiento, lineas)
+            fecha_cf = date.fromisoformat(p.fecha_debito) if (es_cheque and p.fecha_debito) else fecha
+            cur.execute("""
+                INSERT INTO cashflow (mes, fecha, id_titular, cod_cuenta, detalle, importe, id_fondo, confirmado, id_asiento)
+                VALUES (%s, %s, %s, %s, %s, %s, %s, true, %s) RETURNING id
+            """, (fecha_cf.month, fecha_cf, str(p.id_titular), p.cod_cuenta, p.detalle, -deuda, p.id_fondo, id_asiento))
+            id_cf = cur.fetchone()["id"]
+            # Lo que no cancela deuda (intereses, envío) va en su propia fila de Tesorería, así el
+            # pago queda con el importe exacto que bajó la deuda (y lo que sobre es "a cuenta").
+            for cta, m in extras:
+                cur.execute("""
+                    INSERT INTO cashflow (mes, fecha, id_titular, cod_cuenta, detalle, importe, id_fondo, confirmado, id_asiento)
+                    VALUES (%s, %s, %s, %s, %s, %s, %s, true, %s)
+                """, (fecha_cf.month, fecha_cf, str(p.id_titular), cta, p.detalle, -m, p.id_fondo, id_asiento))
+            reversion = []
+            if es_cheque:
+                id_asiento_deb = None
+                if p.fecha_debito:
+                    id_asiento_deb = _crear_asiento(cur, "PAGO_ECHEQ_DEBITO", f"Débito de cheque #{p.nro_cheque}", fecha_cf)
+                    _agregar_lineas_asiento(cur, id_asiento_deb, [
+                        (_cuenta(cur, "VALORES_EMITIDOS"), monto, 0, "Débito de cheque"),
+                        (cuenta_fondo, 0, monto, "Débito de cheque"),
+                    ])
+                cur.execute("""INSERT INTO cheques_emitidos (nro_cheque, fecha_emision, fecha_vencimiento, estado, id_cashflow, id_asiento, id_asiento_debito)
+                               VALUES (%s, %s, %s, %s, %s, %s, %s)""",
+                            (p.nro_cheque, fecha, fecha_cf, "DEBITADO" if id_asiento_deb else "EMITIDO", id_cf, id_asiento, id_asiento_deb))
+                if not id_asiento_deb:
+                    cur.execute("UPDATE cashflow SET confirmado = false WHERE id_asiento = %s", (id_asiento,))
+                if id_asiento_deb:
+                    reversion.append({"tabla": "asientos", "where_columna": "id", "where_valor": id_asiento_deb, "tipo": "UPDATE", "campos": {"anulado": True}})
+                reversion.append({"tabla": "cheques_emitidos", "where_columna": "id_cashflow", "where_valor": id_cf, "tipo": "DELETE"})
+            # Aplicación a los comprobantes, en el orden pedido.
+            resto = deuda
+            cerrados = []
+            for id_op in p.ids_aplicar:
+                if resto <= 0.004:
+                    break
+                cur.execute("""SELECT ABS(importe) - COALESCE((SELECT SUM(monto) FROM aplicaciones_pago WHERE id_operacion = %s), 0) AS saldo
+                               FROM operaciones WHERE id = %s AND id_titular = %s AND importe > 0""", (id_op, id_op, str(p.id_titular)))
+                f = cur.fetchone()
+                if not f or float(f["saldo"]) <= 0.004:
+                    continue
+                m = round(min(resto, float(f["saldo"])), 2)
+                cur.execute("INSERT INTO aplicaciones_pago (id_operacion, id_cashflow, monto, fecha) VALUES (%s, %s, %s, %s)", (id_op, id_cf, m, fecha))
+                resto = round(resto - m, 2)
+                if float(f["saldo"]) - m <= 0.5:
+                    cerrados.append(id_op)
+            filas_proyectadas = []
+            if cerrados:
+                cur.execute("UPDATE operaciones SET id_pago = %s WHERE id = ANY(%s)", (id_cf, cerrados))
+                cur.execute("SELECT * FROM cashflow WHERE id_operacion = ANY(%s) AND confirmado = false", (cerrados,))
+                filas_proyectadas = cur.fetchall()
+                if filas_proyectadas:
+                    cur.execute("DELETE FROM cashflow WHERE id = ANY(%s)", ([f["id"] for f in filas_proyectadas],))
+            _set_reversion(cur, id_asiento, reversion + [
+                {"tabla": "operaciones", "where_columna": "id_pago", "where_valor": id_cf, "tipo": "UPDATE", "campos": {"id_pago": None}},
+                {"tabla": "aplicaciones_pago", "where_columna": "id_cashflow", "where_valor": id_cf, "tipo": "DELETE"},
+                {"tabla": "cashflow", "where_columna": "id_asiento", "where_valor": id_asiento, "tipo": "DELETE"},
+            ] + _acciones_recrear_filas(filas_proyectadas))
+        conn.commit()
+        return {"ok": True, "id_cashflow": id_cf, "aplicado": round(deuda - resto, 2), "a_cuenta": round(resto, 2)}
     finally:
         conn.close()
 
