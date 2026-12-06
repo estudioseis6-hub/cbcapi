@@ -64,6 +64,9 @@ _CUENTAS = {
 }
 
 _CONFIG_DEFAULT = {
+    "margen_rendicion": "100",   # $ de diferencia de adicion aceptada (Inicio J21 del subdiario)
+    "maf": "0.05",               # margen a facturar sobre medios electronicos (Inicio J13)
+    "margen_fiscal": "0.05",     # exceso de facturacion aceptado (Inicio J15)
     "fondo_efectivo": 8,   # 1 Efectivo $
     "fondo_usd": 9,        # Efectivo USD
     "fondo_mp": 13,        # Mercado Pago $
@@ -119,6 +122,7 @@ def asegurar_esquema():
                 );
                 CREATE INDEX IF NOT EXISTS turnos_caja_anexos_turno ON turnos_caja_anexos(id_turno);
                 ALTER TABLE turnos_caja_anexos ADD COLUMN IF NOT EXISTS id_cashflow_existente int;
+                ALTER TABLE turnos_caja ADD COLUMN IF NOT EXISTS arqueo jsonb;
                 CREATE TABLE IF NOT EXISTS ventas_config (clave text PRIMARY KEY, valor text);
                 ALTER TABLE plan_de_cuentas ADD COLUMN IF NOT EXISTS codigo_interno text;
             """)
@@ -401,6 +405,7 @@ class TurnoIn(BaseModel):
     usd_cotizacion: float = 0
     pax: Optional[int] = None
     observaciones: Optional[str] = None
+    arqueo: Optional[dict] = None       # {"20000": 3, "10000": 5, ...} cantidad de billetes
     origen: Optional[str] = "PANTALLA"
     anexos: List[AnexoIn] = []
     contabilizar: bool = False
@@ -432,6 +437,7 @@ def _guardar(cur, t: TurnoIn):
         cur.execute(f"INSERT INTO turnos_caja (fecha, caja, {', '.join(_CAMPOS)}) VALUES (%s, %s, {', '.join(['%s'] * len(_CAMPOS))}) RETURNING id",
                     [fecha, t.caja] + vals)
         id_turno = cur.fetchone()["id"]
+    cur.execute("UPDATE turnos_caja SET arqueo = %s WHERE id = %s", (json.dumps(t.arqueo) if t.arqueo else None, id_turno))
     for a in t.anexos:
         cur.execute("""INSERT INTO turnos_caja_anexos (id_turno, tipo, concepto, id_cuenta, id_titular, nombre, importe,
                        importe_original, porcentaje, fecha_evento, id_cashflow_existente) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)""",
