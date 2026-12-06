@@ -4515,7 +4515,7 @@ def get_mayor_cuenta(id_cuenta: int, fecha_desde: Optional[str] = None, fecha_ha
             """, (id_cuenta,))
             cuenta_info = cur.fetchone()
             cur.execute(f"""
-                SELECT al.id, a.fecha, a.tipo_origen, a.descripcion, al.debe, al.haber
+                SELECT al.id, al.id_asiento, a.fecha, a.tipo_origen, a.descripcion, al.debe, al.haber
                 FROM asiento_lineas al
                 JOIN asientos a ON a.id = al.id_asiento
                 WHERE {" AND ".join(where)}
