@@ -13,7 +13,8 @@
 #    (lo mismo que la columna TOTAL de la Caja del subdiario).
 #  - Las propinas cobradas con tarjeta NO son venta: no llevan IVA ni INA. Se restan de la
 #    base y van a "Propinas Cobradas Pendientes de Distribucion"; cuando la cajera se las
-#    paga al personal (anexo gasto con esa cuenta) se cancela.
+#    paga al personal en efectivo (anexo PROPINAS_PAGADAS: Debe esa cuenta / Haber efectivo)
+#    se cancela.
 #  - IVA Debito Fiscal = 21/121 de lo formal (Fact. B + Fact. A + NC + anulaciones).
 #  - INA = 21/121 de lo informal (base sin propinas - formal).
 #  - Ventas Turno Dia / Noche = base sin propinas - IVA DF - INA.
@@ -115,7 +116,7 @@ def asegurar_esquema():
                 CREATE TABLE IF NOT EXISTS turnos_caja_anexos (
                     id serial PRIMARY KEY,
                     id_turno int REFERENCES turnos_caja(id) ON DELETE CASCADE,
-                    tipo text NOT NULL,          -- GASTO | DEUDOR | INVITACION | ERROR | SENA_COBRADA | SENA_APLICADA
+                    tipo text NOT NULL,          -- GASTO | PROPINAS_PAGADAS | DEUDOR | INVITACION | ERROR | SENA_COBRADA | SENA_APLICADA
                     concepto text,
                     id_cuenta int,               -- GASTO: cuenta del plan
                     id_titular text,             -- DEUDOR (opcional)
@@ -226,7 +227,8 @@ def calcular_turno(cur, t, anexos):
     lineas = []        # (cuenta, debe, haber, descripcion)
     fondos = []        # (id_fondo, importe, cod_cuenta, detalle, cantidad_moneda)
 
-    gastos_todos = [a for a in anexos if a["tipo"] == "GASTO"]
+    # Las propinas pagadas en efectivo al personal son una salida de caja más, con cuenta fija
+    gastos_todos = [a for a in anexos if a["tipo"] in ("GASTO", "PROPINAS_PAGADAS")]
     # Los gastos que tesoreria ya registro (migracion del CBC viejo) cuentan para la rendicion
     # del turno, pero no se vuelven a asentar: el movimiento existente ya saca la plata del fondo.
     gastos = [a for a in gastos_todos if not a.get("id_cashflow_existente")]
@@ -281,12 +283,14 @@ def calcular_turno(cur, t, anexos):
         if not imp:
             continue
         cuenta = sin_definir
-        if a.get("id_cuenta"):
+        if a["tipo"] == "PROPINAS_PAGADAS":
+            cuenta = nombre("PROPINAS_PEND")
+        elif a.get("id_cuenta"):
             cur.execute("SELECT nombre FROM plan_de_cuentas WHERE id = %s", (a["id_cuenta"],))
             f = cur.fetchone()
             cuenta = f["nombre"] if f else sin_definir
         quien = (a.get("nombre") or "").strip()
-        desc = f"{etiqueta} - {quien + ' - ' if quien else ''}{a.get('concepto') or 'gasto de caja'}"
+        desc = f"{etiqueta} - {quien + ' - ' if quien else ''}{a.get('concepto') or ('propinas pagadas al personal' if a['tipo'] == 'PROPINAS_PAGADAS' else 'gasto de caja')}"
         cta_ef = _cuenta_fondo(cur, cfg["fondo_efectivo"])
         if imp < 0:
             lineas += [(cuenta, -imp, 0, desc), (cta_ef, 0, -imp, desc)]
@@ -423,7 +427,7 @@ _CAMPOS = ["turno", "adicionista", "fact_b", "fact_a", "nc", "anulaciones", "inf
            "visa_c", "visa_d", "master", "maestro", "amex", "otras_tarjetas", "mp", "rappi", "glovo", "bigbox",
            "ecom", "transferencias", "cheques", "otros_medios", "efectivo_pesos", "usd_cantidad", "usd_cotizacion",
            "pax", "observaciones", "origen"]
-_TIPOS = {"GASTO", "DEUDOR", "INVITACION", "ERROR", "SENA_COBRADA", "SENA_APLICADA"}
+_TIPOS = {"GASTO", "PROPINAS_PAGADAS", "DEUDOR", "INVITACION", "ERROR", "SENA_COBRADA", "SENA_APLICADA"}
 
 
 def _guardar(cur, t: TurnoIn):
