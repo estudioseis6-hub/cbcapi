@@ -622,3 +622,21 @@ def resumen_mensual(anio: int):
             return cur.fetchall()
     finally:
         conn.close()
+
+
+@router.get("/ventas/nombres")
+def nombres_frecuentes():
+    """Listas para autocompletar en la pantalla: adicionistas, deudores e invitados usados antes."""
+    conn = _conn()
+    try:
+        with conn.cursor() as cur:
+            cur.execute("SELECT DISTINCT adicionista AS n FROM turnos_caja WHERE adicionista IS NOT NULL ORDER BY 1")
+            adic = [f["n"] for f in cur.fetchall()]
+            cur.execute("""SELECT tipo, nombre AS n, COUNT(*) AS c FROM turnos_caja_anexos
+                           WHERE nombre IS NOT NULL AND tipo IN ('DEUDOR','INVITACION') GROUP BY 1,2 ORDER BY 3 DESC""")
+            filas = cur.fetchall()
+            return {"adicionistas": adic,
+                    "deudores": [f["n"] for f in filas if f["tipo"] == "DEUDOR"],
+                    "invitados": [f["n"] for f in filas if f["tipo"] == "INVITACION"][:40]}
+    finally:
+        conn.close()
