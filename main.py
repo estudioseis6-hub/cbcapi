@@ -1561,6 +1561,7 @@ class ReimputarIn(BaseModel):
     cuenta_desde: Optional[str] = None   # línea a cambiar (nombre de cuenta actual)
     cuenta_hasta: Optional[str] = None   # nueva cuenta (nombre exacto del Plan de Cuentas)
     fecha: Optional[str] = None          # nueva fecha del hecho (asiento + comprobante/movimiento)
+    id_titular: Optional[int] = None     # nuevo titular del movimiento de Tesorería (ej. pago que cancela un devengado)
     motivo: str = ""
 
 @app.post("/reimputar")
@@ -1599,6 +1600,8 @@ def reimputar(r: ReimputarIn):
                             (nueva, nueva, nueva.month, r.id_asiento))
                 cur.execute("UPDATE cashflow SET fecha = %s, mes = %s WHERE id_asiento = %s AND confirmado = true",
                             (nueva, nueva.month, r.id_asiento))
+            if r.id_titular:
+                cur.execute("UPDATE cashflow SET id_titular = %s WHERE id_asiento = %s", (str(r.id_titular), r.id_asiento))
             cur.execute("""INSERT INTO reimputaciones (id_asiento, cuenta_desde, cuenta_hasta, fecha_desde, fecha_hasta, motivo)
                            VALUES (%s, %s, %s, %s, %s, %s)""",
                         (r.id_asiento, r.cuenta_desde, r.cuenta_hasta, a["fecha"], nueva, r.motivo))
