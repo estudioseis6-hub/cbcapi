@@ -1556,6 +1556,57 @@ def pago_libre(p: PagoLibreIn):
     finally:
         conn.close()
 
+class ReimputarIn(BaseModel):
+    id_asiento: int
+    cuenta_desde: Optional[str] = None   # línea a cambiar (nombre de cuenta actual)
+    cuenta_hasta: Optional[str] = None   # nueva cuenta (nombre exacto del Plan de Cuentas)
+    fecha: Optional[str] = None          # nueva fecha del hecho (asiento + comprobante/movimiento)
+    motivo: str = ""
+
+@app.post("/reimputar")
+def reimputar(r: ReimputarIn):
+    """Corrige la imputación de un asiento ya registrado sin borrarlo: cambia la cuenta de sus
+    líneas (y del comprobante o movimiento de Tesorería que lo originó) y/o su fecha. Queda
+    registro en 'reimputaciones' de cómo estaba antes, para poder volver atrás."""
+    conn = get_conn()
+    try:
+        with conn.cursor() as cur:
+            cur.execute("""CREATE TABLE IF NOT EXISTS reimputaciones (id serial PRIMARY KEY, id_asiento int,
+                cuenta_desde text, cuenta_hasta text, fecha_desde date, fecha_hasta date, motivo text,
+                creado timestamp DEFAULT (CURRENT_TIMESTAMP AT TIME ZONE 'America/Argentina/Buenos_Aires'))""")
+            cur.execute("SELECT fecha FROM asientos WHERE id = %s", (r.id_asiento,))
+            a = cur.fetchone()
+            if not a:
+                raise HTTPException(status_code=404, detail="Asiento inexistente")
+            cambios = 0
+            if r.cuenta_desde and r.cuenta_hasta:
+                cur.execute("SELECT id FROM plan_de_cuentas WHERE nombre = %s", (r.cuenta_hasta,))
+                ph = cur.fetchone()
+                if not ph:
+                    raise HTTPException(status_code=400, detail=f"No existe la cuenta '{r.cuenta_hasta}'")
+                cur.execute("""UPDATE asiento_lineas SET cuenta_patrimonial = %s, id_cuenta = %s
+                               WHERE id_asiento = %s AND cuenta_patrimonial = %s""",
+                            (r.cuenta_hasta, ph["id"], r.id_asiento, r.cuenta_desde))
+                cambios = cur.rowcount
+                if not cambios:
+                    raise HTTPException(status_code=400, detail=f"El asiento no tiene líneas en '{r.cuenta_desde}'")
+                cur.execute("UPDATE cashflow SET cod_cuenta = %s WHERE id_asiento = %s AND cod_cuenta = %s",
+                            (r.cuenta_hasta, r.id_asiento, r.cuenta_desde))
+            nueva = date.fromisoformat(r.fecha) if r.fecha else None
+            if nueva:
+                cur.execute("UPDATE asientos SET fecha = %s WHERE id = %s", (nueva, r.id_asiento))
+                cur.execute("UPDATE operaciones SET fecha = %s, fecha_compra = %s, mes = %s WHERE id_asiento = %s",
+                            (nueva, nueva, nueva.month, r.id_asiento))
+                cur.execute("UPDATE cashflow SET fecha = %s, mes = %s WHERE id_asiento = %s AND confirmado = true",
+                            (nueva, nueva.month, r.id_asiento))
+            cur.execute("""INSERT INTO reimputaciones (id_asiento, cuenta_desde, cuenta_hasta, fecha_desde, fecha_hasta, motivo)
+                           VALUES (%s, %s, %s, %s, %s, %s)""",
+                        (r.id_asiento, r.cuenta_desde, r.cuenta_hasta, a["fecha"], nueva, r.motivo))
+        conn.commit()
+        return {"ok": True, "lineas": cambios}
+    finally:
+        conn.close()
+
 class PagoIn(BaseModel):
     fecha: str
     id_titular: int
