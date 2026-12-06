@@ -64,6 +64,12 @@ _CUENTAS = {
 }
 
 _CONFIG_DEFAULT = {
+    # Lo que en el subdiario estaba en la hoja Inicio. Las listas van como JSON.
+    "cajas": '[{"caja": 1, "turno": "Dia"}, {"caja": 2, "turno": "Noche"}]',
+    "adicionistas": "[]",          # cajeros habilitados
+    "autorizados_cc": "[]",        # autorizados a consumir en cuenta corriente (deudores)
+    "ifq": "0.7",                  # IFQ (Inicio J17)
+    "tasa_iibb": "0.03",           # tasa de Ingresos Brutos (Inicio J31)
     "margen_rendicion": "100",   # $ de diferencia de adicion aceptada (Inicio J21 del subdiario)
     "maf": "0.05",               # margen a facturar sobre medios electronicos (Inicio J13)
     "margen_fiscal": "0.05",     # exceso de facturacion aceptado (Inicio J15)
