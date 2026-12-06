@@ -240,7 +240,7 @@ def calcular_turno(cur, t, anexos):
         else:
             lineas.append((cuenta, 0, -imp, desc))
         if fondo:
-            fondos.append((fondo, imp, cta_ventas, desc, cantidad))
+            fondos.append((fondo, imp, cta_ventas, desc, cantidad, None))
 
     debe(_cuenta_fondo(cur, cfg["fondo_efectivo"]), efectivo_ventas, f"{etiqueta} - efectivo", cfg["fondo_efectivo"])
     if usd_pesos:
@@ -279,13 +279,14 @@ def calcular_turno(cur, t, anexos):
             cur.execute("SELECT nombre FROM plan_de_cuentas WHERE id = %s", (a["id_cuenta"],))
             f = cur.fetchone()
             cuenta = f["nombre"] if f else sin_definir
-        desc = f"{etiqueta} - {a.get('concepto') or 'gasto de caja'}"
+        quien = (a.get("nombre") or "").strip()
+        desc = f"{etiqueta} - {quien + ' - ' if quien else ''}{a.get('concepto') or 'gasto de caja'}"
         cta_ef = _cuenta_fondo(cur, cfg["fondo_efectivo"])
         if imp < 0:
             lineas += [(cuenta, -imp, 0, desc), (cta_ef, 0, -imp, desc)]
         else:
             lineas += [(cta_ef, imp, 0, desc), (cuenta, 0, imp, desc)]
-        fondos.append((cfg["fondo_efectivo"], imp, cuenta, desc, None))
+        fondos.append((cfg["fondo_efectivo"], imp, cuenta, desc, None, a.get("id_titular")))
 
     # Diferencia de adicion: lo que no cierra, a cargo del adicionista
     td = _r(sum(l[1] for l in lineas))
@@ -305,7 +306,8 @@ def calcular_turno(cur, t, anexos):
                     "efectivo_ventas": efectivo_ventas, "gastos_caja": total_gastos, "tarjetas": tarjetas,
                     "diferencia_adicion": dif},
         "lineas": [{"cuenta": l[0], "debe": l[1], "haber": l[2], "descripcion": l[3]} for l in lineas],
-        "fondos": [{"id_fondo": f[0], "importe": f[1], "cod_cuenta": f[2], "detalle": f[3], "cantidad_moneda": f[4]} for f in fondos],
+        "fondos": [{"id_fondo": f[0], "importe": f[1], "cod_cuenta": f[2], "detalle": f[3], "cantidad_moneda": f[4],
+                    "id_titular": f[5]} for f in fondos],
         "etiqueta": etiqueta,
     }
 
@@ -335,7 +337,7 @@ def _contabilizar(cur, id_turno):
     for m in calc["fondos"]:
         cur.execute("""INSERT INTO cashflow (mes, fecha, id_titular, cod_cuenta, detalle, importe, id_fondo, confirmado, id_asiento, cantidad_moneda)
                        VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)""",
-                    (fecha.month, fecha, id_tit, m["cod_cuenta"], m["detalle"], m["importe"], m["id_fondo"],
+                    (fecha.month, fecha, m.get("id_titular") or id_tit, m["cod_cuenta"], m["detalle"], m["importe"], m["id_fondo"],
                      confirmado, id_asiento, m["cantidad_moneda"]))
     acciones = [
         {"tabla": "cashflow", "where_columna": "id_asiento", "where_valor": id_asiento, "tipo": "DELETE"},
