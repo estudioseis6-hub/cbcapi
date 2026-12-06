@@ -1,0 +1,618 @@
+# ==========================================
+# MODULO VENTAS (router en archivo propio)
+# Carga de turnos de caja (lo que hoy es una fila de la hoja Caja del subdiario + sus
+# anexos) y generacion del asiento de ventas de cada turno.
+#
+# Self-contained (no depende de main.py) para que las ediciones de main.py no lo pisen.
+# Se engancha con:
+#     from ventas import router as ventas_router
+#     app.include_router(ventas_router)
+#
+# CRITERIOS CONTABLES (acordados con Emi):
+#  - Base del turno (Z) = operaciones brutas + invitaciones/descuentos + errores
+#    (lo mismo que la columna TOTAL de la Caja del subdiario).
+#  - Las propinas cobradas con tarjeta NO son venta: no llevan IVA ni INA. Se restan de la
+#    base y van a "Propinas Cobradas Pendientes de Distribucion"; cuando la cajera se las
+#    paga al personal (anexo gasto con esa cuenta) se cancela.
+#  - IVA Debito Fiscal = 21/121 de lo formal (Fact. B + Fact. A + NC + anulaciones).
+#  - INA = 21/121 de lo informal (base sin propinas - formal).
+#  - Ventas Turno Dia / Noche = base sin propinas - IVA DF - INA.
+#  - Cobros: efectivo (fondo efectivo), USD (fondo USD), tarjetas (Tarj. Pend. Acreditacion),
+#    MP (fondo MP), transferencias (fondo banco), cheques (fondo valores), apps y otros
+#    medios (Otros Creditos Corrientes), deudores (Deudores por Ventas).
+#  - Señas: cobrada = Haber Señas Cobradas por Adelantado; aplicada = Debe.
+#  - Lo que no cierra es la DIFERENCIA DE ADICION, responsabilidad del adicionista del turno
+#    (cuenta propia, distinta de Diferencias de Arqueo, que es de tesoreria).
+#  - Gastos pagados con la caja del turno: Debe cuenta elegida / Haber fondo efectivo.
+# ==========================================
+import os
+import json
+import psycopg2
+from psycopg2.extras import RealDictCursor
+from datetime import date
+from typing import Optional, List
+from fastapi import APIRouter, HTTPException
+from pydantic import BaseModel
+
+router = APIRouter()
+
+
+def _conn():
+    return psycopg2.connect(os.environ.get("DATABASE_URL"), cursor_factory=RealDictCursor)
+
+
+def _r(x):
+    return round(float(x or 0), 2)
+
+
+# ---------------------------------------------------------------- esquema
+# Cuentas que usa el modulo: codigo_interno -> (nombre actual a buscar, cuenta modelo para
+# copiar los niveles si hay que crearla). Si la cuenta no existe con ese codigo_interno, se
+# busca por nombre; si tampoco existe, se crea copiando los niveles de la cuenta modelo.
+_CUENTAS = {
+    "VENTAS_DIA": ("Ventas Turno Dia", None),
+    "VENTAS_NOCHE": ("Ventas Turno Noche", None),
+    "IVA_DEBITO_FISCAL": ("Iva Debito Fiscal", None),
+    "INA": ("Ina", None),
+    "TARJETAS_PEND_ACREDITACION": ("Tarj. Credit. Pend. Acreditacion", None),
+    "PROPINAS_PEND": ("Propinas Cobradas Pendientes de Distribución", None),
+    "OTROS_CREDITOS": ("Otros Creditos Corrientes", None),
+    "CUENTA_SIN_DEFINIR": ("Cuenta sin Definir", None),
+    "DEUDORES_VENTAS": ("Deudores por Ventas", "Otros Creditos Corrientes"),
+    "SENAS_ADELANTO": ("Señas Cobradas por Adelantado", "Propinas Cobradas Pendientes de Distribución"),
+    "DIF_ADICION": ("Diferencias de Adición", "Comisiones Tarjetas de Crédito"),
+}
+
+_CONFIG_DEFAULT = {
+    "fondo_efectivo": 8,   # 1 Efectivo $
+    "fondo_usd": 9,        # Efectivo USD
+    "fondo_mp": 13,        # Mercado Pago $
+    "fondo_banco": 12,     # Banco $
+    "fondo_valores": 14,   # Valores (Cheques 3°)
+}
+
+
+def asegurar_esquema():
+    conn = _conn()
+    try:
+        with conn.cursor() as cur:
+            cur.execute("""
+                CREATE TABLE IF NOT EXISTS turnos_caja (
+                    id serial PRIMARY KEY,
+                    fecha date NOT NULL,
+                    caja int NOT NULL,
+                    turno text,
+                    adicionista text,
+                    fact_b numeric DEFAULT 0, fact_a numeric DEFAULT 0,
+                    nc numeric DEFAULT 0, anulaciones numeric DEFAULT 0,
+                    informal numeric DEFAULT 0,
+                    propinas_tarjeta numeric DEFAULT 0,
+                    visa_c numeric DEFAULT 0, visa_d numeric DEFAULT 0, master numeric DEFAULT 0,
+                    maestro numeric DEFAULT 0, amex numeric DEFAULT 0, otras_tarjetas numeric DEFAULT 0,
+                    mp numeric DEFAULT 0, rappi numeric DEFAULT 0, glovo numeric DEFAULT 0,
+                    bigbox numeric DEFAULT 0, ecom numeric DEFAULT 0, transferencias numeric DEFAULT 0,
+                    cheques numeric DEFAULT 0, otros_medios numeric DEFAULT 0,
+                    efectivo_pesos numeric DEFAULT 0,
+                    usd_cantidad numeric DEFAULT 0, usd_cotizacion numeric DEFAULT 0,
+                    pax int,
+                    observaciones text,
+                    estado text DEFAULT 'BORRADOR',
+                    id_asiento int,
+                    origen text DEFAULT 'PANTALLA',
+                    creado timestamp DEFAULT now(),
+                    actualizado timestamp DEFAULT now(),
+                    UNIQUE (fecha, caja)
+                );
+                CREATE TABLE IF NOT EXISTS turnos_caja_anexos (
+                    id serial PRIMARY KEY,
+                    id_turno int REFERENCES turnos_caja(id) ON DELETE CASCADE,
+                    tipo text NOT NULL,          -- GASTO | DEUDOR | INVITACION | ERROR | SENA_COBRADA | SENA_APLICADA
+                    concepto text,
+                    id_cuenta int,               -- GASTO: cuenta del plan
+                    id_titular text,             -- DEUDOR (opcional)
+                    nombre text,                 -- DEUDOR / INVITACION / SENA
+                    importe numeric DEFAULT 0,   -- GASTO negativo = salida de caja; ERROR con su signo
+                    importe_original numeric,    -- INVITACION
+                    porcentaje numeric,          -- INVITACION (1 = 100%)
+                    fecha_evento date,           -- SENA
+                    id_cashflow_existente int    -- GASTO ya registrado en tesoreria (no se vuelve a asentar)
+                );
+                CREATE INDEX IF NOT EXISTS turnos_caja_anexos_turno ON turnos_caja_anexos(id_turno);
+                ALTER TABLE turnos_caja_anexos ADD COLUMN IF NOT EXISTS id_cashflow_existente int;
+                CREATE TABLE IF NOT EXISTS ventas_config (clave text PRIMARY KEY, valor text);
+                ALTER TABLE plan_de_cuentas ADD COLUMN IF NOT EXISTS codigo_interno text;
+            """)
+            for k, v in _CONFIG_DEFAULT.items():
+                cur.execute("INSERT INTO ventas_config (clave, valor) VALUES (%s, %s) ON CONFLICT DO NOTHING", (k, str(v)))
+            for codigo, (nombre, modelo) in _CUENTAS.items():
+                cur.execute("SELECT id FROM plan_de_cuentas WHERE codigo_interno = %s", (codigo,))
+                if cur.fetchone():
+                    continue
+                cur.execute("SELECT id FROM plan_de_cuentas WHERE nombre = %s AND codigo_interno IS NULL ORDER BY id LIMIT 1", (nombre,))
+                fila = cur.fetchone()
+                if fila:
+                    cur.execute("UPDATE plan_de_cuentas SET codigo_interno = %s WHERE id = %s", (codigo, fila["id"]))
+                    continue
+                if not modelo:
+                    continue
+                cur.execute("SELECT * FROM plan_de_cuentas WHERE nombre = %s ORDER BY id LIMIT 1", (modelo,))
+                m = cur.fetchone()
+                if not m:
+                    continue
+                cur.execute("""SELECT COALESCE(MAX(niv6), 0) + 1 AS n FROM plan_de_cuentas
+                               WHERE niv1=%s AND niv2=%s AND niv3=%s AND niv4=%s AND niv5=%s""",
+                            (m["niv1"], m["niv2"], m["niv3"], m["niv4"], m["niv5"]))
+                niv6 = cur.fetchone()["n"]
+                id_codigo = f'{m["niv1"]}.{m["niv2"]}.{m["niv3"]}.{m["niv4"]}.{m["niv5"]}.{niv6}.'
+                cur.execute("""
+                    INSERT INTO plan_de_cuentas (niv1, niv1_desc, niv2, niv2_desc, niv3, niv3_desc, niv4, niv4_desc,
+                        niv5, niv5_desc, niv6, niv6_desc, nombre, id_codigo, activo, codigo_interno)
+                    VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,true,%s)
+                """, (m["niv1"], m["niv1_desc"], m["niv2"], m["niv2_desc"], m["niv3"], m["niv3_desc"],
+                      m["niv4"], m["niv4_desc"], m["niv5"], m["niv5_desc"], niv6, nombre, nombre, id_codigo, codigo))
+        conn.commit()
+    finally:
+        conn.close()
+
+
+# ---------------------------------------------------------------- helpers
+def _cuenta(cur, codigo):
+    cur.execute("SELECT id, nombre FROM plan_de_cuentas WHERE codigo_interno = %s", (codigo,))
+    f = cur.fetchone()
+    if not f:
+        raise HTTPException(500, f"Falta configurar la cuenta {codigo} en el Plan de Cuentas")
+    return f
+
+
+def _config(cur):
+    cur.execute("SELECT clave, valor FROM ventas_config")
+    c = {k: int(v) if str(v).lstrip('-').isdigit() else v for k, v in ((f["clave"], f["valor"]) for f in cur.fetchall())}
+    for k, v in _CONFIG_DEFAULT.items():
+        c.setdefault(k, v)
+    return c
+
+
+def _cuenta_fondo(cur, id_fondo):
+    cur.execute("SELECT nombre, cuenta_patrimonial FROM fondos WHERE id = %s", (id_fondo,))
+    f = cur.fetchone()
+    if not f:
+        raise HTTPException(500, f"No existe el fondo {id_fondo} (configuracion de ventas)")
+    return f["cuenta_patrimonial"] or f["nombre"]
+
+
+def _titular_ingresos(cur):
+    cur.execute("SELECT id FROM titulares WHERE nombre = 'Ingresos Generales' LIMIT 1")
+    f = cur.fetchone()
+    return f["id"] if f else None
+
+
+def calcular_turno(cur, t, anexos):
+    """Devuelve el asiento del turno (lineas y movimientos de fondos) sin grabar nada.
+    t: dict con los campos de turnos_caja. anexos: lista de dicts de turnos_caja_anexos."""
+    cfg = _config(cur)
+    nombre = lambda codigo: _cuenta(cur, codigo)["nombre"]
+
+    formal = _r(t.get("fact_b")) + _r(t.get("fact_a")) + _r(t.get("nc")) + _r(t.get("anulaciones"))
+    brutas = formal + _r(t.get("informal"))
+    invit = 0.0
+    for a in anexos:
+        if a["tipo"] == "INVITACION":
+            if a.get("importe_original") is not None and a.get("porcentaje") is not None:
+                invit -= _r(a["importe_original"]) * float(a["porcentaje"])
+            else:
+                invit -= abs(_r(a.get("importe")))
+    errores = sum(_r(a.get("importe")) for a in anexos if a["tipo"] == "ERROR")
+    z = _r(brutas + invit + errores)
+    propinas = _r(t.get("propinas_tarjeta"))
+    base = _r(z - propinas)
+    iva_df = _r(formal * 21 / 121)
+    ina = _r((base - formal) * 21 / 121)
+    ventas = _r(base - iva_df - ina)
+
+    turno_txt = (t.get("turno") or "").strip().lower()
+    cta_ventas = nombre("VENTAS_NOCHE") if turno_txt.startswith("n") else nombre("VENTAS_DIA")
+    etiqueta = f"Turno {t.get('fecha')} caja {t.get('caja')} ({t.get('turno') or ''})"
+
+    lineas = []        # (cuenta, debe, haber, descripcion)
+    fondos = []        # (id_fondo, importe, cod_cuenta, detalle, cantidad_moneda)
+
+    gastos_todos = [a for a in anexos if a["tipo"] == "GASTO"]
+    # Los gastos que tesoreria ya registro (migracion del CBC viejo) cuentan para la rendicion
+    # del turno, pero no se vuelven a asentar: el movimiento existente ya saca la plata del fondo.
+    gastos = [a for a in gastos_todos if not a.get("id_cashflow_existente")]
+    total_gastos = _r(sum(_r(a.get("importe")) for a in gastos_todos))   # negativo = salida
+    efectivo_ventas = _r(_r(t.get("efectivo_pesos")) - total_gastos)
+    usd_pesos = _r(_r(t.get("usd_cantidad")) * _r(t.get("usd_cotizacion")))
+    tarjetas = _r(sum(_r(t.get(k)) for k in ("visa_c", "visa_d", "master", "maestro", "amex", "otras_tarjetas")))
+    otros_cred = _r(sum(_r(t.get(k)) for k in ("rappi", "glovo", "bigbox", "ecom", "otros_medios")))
+    deudores = [a for a in anexos if a["tipo"] == "DEUDOR"]
+
+    def debe(cuenta, imp, desc, fondo=None, cantidad=None):
+        imp = _r(imp)
+        if abs(imp) < 0.005:
+            return
+        if imp > 0:
+            lineas.append((cuenta, imp, 0, desc))
+        else:
+            lineas.append((cuenta, 0, -imp, desc))
+        if fondo:
+            fondos.append((fondo, imp, cta_ventas, desc, cantidad))
+
+    debe(_cuenta_fondo(cur, cfg["fondo_efectivo"]), efectivo_ventas, f"{etiqueta} - efectivo", cfg["fondo_efectivo"])
+    if usd_pesos:
+        debe(_cuenta_fondo(cur, cfg["fondo_usd"]), usd_pesos, f"{etiqueta} - USD {t.get('usd_cantidad')} x {t.get('usd_cotizacion')}",
+             cfg["fondo_usd"], _r(t.get("usd_cantidad")))
+    debe(nombre("TARJETAS_PEND_ACREDITACION"), tarjetas, f"{etiqueta} - tarjetas")
+    debe(_cuenta_fondo(cur, cfg["fondo_mp"]), t.get("mp"), f"{etiqueta} - Mercado Pago", cfg["fondo_mp"])
+    debe(_cuenta_fondo(cur, cfg["fondo_banco"]), t.get("transferencias"), f"{etiqueta} - transferencias", cfg["fondo_banco"])
+    debe(_cuenta_fondo(cur, cfg["fondo_valores"]), t.get("cheques"), f"{etiqueta} - cheques", cfg["fondo_valores"])
+    debe(nombre("OTROS_CREDITOS"), otros_cred, f"{etiqueta} - apps / otros medios")
+    for a in deudores:
+        debe(nombre("DEUDORES_VENTAS"), a.get("importe"), f"{etiqueta} - deudor {a.get('nombre') or ''}".strip())
+    for a in anexos:
+        if a["tipo"] == "SENA_APLICADA":
+            debe(nombre("SENAS_ADELANTO"), abs(_r(a.get("importe"))), f"{etiqueta} - seña aplicada {a.get('nombre') or ''}".strip())
+        elif a["tipo"] == "SENA_COBRADA":
+            debe(nombre("SENAS_ADELANTO"), -abs(_r(a.get("importe"))), f"{etiqueta} - seña cobrada {a.get('nombre') or ''}".strip())
+
+    # Haber: ventas, impuestos y propinas
+    lineas.append((cta_ventas, 0, ventas, etiqueta))
+    if iva_df:
+        lineas.append((nombre("IVA_DEBITO_FISCAL"), 0, iva_df, etiqueta)) if iva_df > 0 else lineas.append((nombre("IVA_DEBITO_FISCAL"), -iva_df, 0, etiqueta))
+    if ina:
+        lineas.append((nombre("INA"), 0, ina, etiqueta)) if ina > 0 else lineas.append((nombre("INA"), -ina, 0, etiqueta))
+    if propinas:
+        lineas.append((nombre("PROPINAS_PEND"), 0, propinas, f"{etiqueta} - propinas cobradas con tarjeta"))
+
+    # Gastos pagados con la caja del turno
+    sin_definir = nombre("CUENTA_SIN_DEFINIR")
+    for a in gastos:
+        imp = _r(a.get("importe"))
+        if not imp:
+            continue
+        cuenta = sin_definir
+        if a.get("id_cuenta"):
+            cur.execute("SELECT nombre FROM plan_de_cuentas WHERE id = %s", (a["id_cuenta"],))
+            f = cur.fetchone()
+            cuenta = f["nombre"] if f else sin_definir
+        desc = f"{etiqueta} - {a.get('concepto') or 'gasto de caja'}"
+        cta_ef = _cuenta_fondo(cur, cfg["fondo_efectivo"])
+        if imp < 0:
+            lineas += [(cuenta, -imp, 0, desc), (cta_ef, 0, -imp, desc)]
+        else:
+            lineas += [(cta_ef, imp, 0, desc), (cuenta, 0, imp, desc)]
+        fondos.append((cfg["fondo_efectivo"], imp, cuenta, desc, None))
+
+    # Diferencia de adicion: lo que no cierra, a cargo del adicionista
+    td = _r(sum(l[1] for l in lineas))
+    th = _r(sum(l[2] for l in lineas))
+    dif = _r(td - th)     # > 0: sobra plata ; < 0: falta
+    if abs(dif) >= 0.01:
+        desc = f"{etiqueta} - diferencia de adición ({'sobrante' if dif > 0 else 'faltante'}) adicionista: {t.get('adicionista') or 's/d'}"
+        if dif > 0:
+            lineas.append((nombre("DIF_ADICION"), 0, dif, desc))
+        else:
+            lineas.append((nombre("DIF_ADICION"), -dif, 0, desc))
+
+    return {
+        "resumen": {"formal": _r(formal), "informal": _r(t.get("informal")), "brutas": _r(brutas),
+                    "invitaciones": _r(invit), "errores": _r(errores), "total_turno": z,
+                    "propinas_tarjeta": propinas, "ventas_netas": ventas, "iva_debito": iva_df, "ina": ina,
+                    "efectivo_ventas": efectivo_ventas, "gastos_caja": total_gastos, "tarjetas": tarjetas,
+                    "diferencia_adicion": dif},
+        "lineas": [{"cuenta": l[0], "debe": l[1], "haber": l[2], "descripcion": l[3]} for l in lineas],
+        "fondos": [{"id_fondo": f[0], "importe": f[1], "cod_cuenta": f[2], "detalle": f[3], "cantidad_moneda": f[4]} for f in fondos],
+        "etiqueta": etiqueta,
+    }
+
+
+def _contabilizar(cur, id_turno):
+    cur.execute("SELECT * FROM turnos_caja WHERE id = %s FOR UPDATE", (id_turno,))
+    t = cur.fetchone()
+    if not t:
+        raise HTTPException(404, "Turno inexistente")
+    if t["estado"] == "CONTABILIZADO":
+        raise HTTPException(400, "El turno ya está contabilizado (reabrilo para modificarlo)")
+    cur.execute("SELECT * FROM turnos_caja_anexos WHERE id_turno = %s ORDER BY id", (id_turno,))
+    anexos = cur.fetchall()
+    calc = calcular_turno(cur, t, anexos)
+    fecha = t["fecha"]
+    cur.execute("INSERT INTO asientos (tipo_origen, descripcion, fecha) VALUES (%s, %s, %s) RETURNING id",
+                ("VENTAS_TURNO", calc["etiqueta"], fecha))
+    id_asiento = cur.fetchone()["id"]
+    for l in calc["lineas"]:
+        cur.execute("SELECT id FROM plan_de_cuentas WHERE nombre = %s", (l["cuenta"],))
+        f = cur.fetchone()
+        cur.execute("""INSERT INTO asiento_lineas (id_asiento, cuenta_patrimonial, id_cuenta, debe, haber, descripcion)
+                       VALUES (%s,%s,%s,%s,%s,%s)""",
+                    (id_asiento, l["cuenta"], f["id"] if f else None, l["debe"], l["haber"], l["descripcion"]))
+    id_tit = _titular_ingresos(cur)
+    confirmado = fecha <= date.today()
+    for m in calc["fondos"]:
+        cur.execute("""INSERT INTO cashflow (mes, fecha, id_titular, cod_cuenta, detalle, importe, id_fondo, confirmado, id_asiento, cantidad_moneda)
+                       VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)""",
+                    (fecha.month, fecha, id_tit, m["cod_cuenta"], m["detalle"], m["importe"], m["id_fondo"],
+                     confirmado, id_asiento, m["cantidad_moneda"]))
+    acciones = [
+        {"tabla": "cashflow", "where_columna": "id_asiento", "where_valor": id_asiento, "tipo": "DELETE"},
+        {"tabla": "turnos_caja", "where_columna": "id", "where_valor": id_turno, "tipo": "UPDATE",
+         "campos": {"estado": "BORRADOR", "id_asiento": None}},
+    ]
+    cur.execute("UPDATE asientos SET reversion_acciones = %s WHERE id = %s", (json.dumps(acciones), id_asiento))
+    cur.execute("UPDATE turnos_caja SET estado = 'CONTABILIZADO', id_asiento = %s, actualizado = now() WHERE id = %s",
+                (id_asiento, id_turno))
+    return id_asiento, calc
+
+
+def _reabrir(cur, id_turno, motivo):
+    cur.execute("SELECT * FROM turnos_caja WHERE id = %s FOR UPDATE", (id_turno,))
+    t = cur.fetchone()
+    if not t:
+        raise HTTPException(404, "Turno inexistente")
+    if t["estado"] != "CONTABILIZADO" or not t["id_asiento"]:
+        return
+    cur.execute("DELETE FROM cashflow WHERE id_asiento = %s", (t["id_asiento"],))
+    cur.execute("""UPDATE asientos SET anulado = true, fecha_anulacion = now(), motivo_anulacion = %s WHERE id = %s""",
+                (motivo or "Turno reabierto", t["id_asiento"]))
+    cur.execute("UPDATE turnos_caja SET estado = 'BORRADOR', id_asiento = NULL, actualizado = now() WHERE id = %s", (id_turno,))
+
+
+# ---------------------------------------------------------------- modelos
+class AnexoIn(BaseModel):
+    tipo: str
+    concepto: Optional[str] = None
+    id_cuenta: Optional[int] = None
+    id_titular: Optional[str] = None
+    nombre: Optional[str] = None
+    importe: Optional[float] = 0
+    importe_original: Optional[float] = None
+    porcentaje: Optional[float] = None
+    fecha_evento: Optional[str] = None
+    id_cashflow_existente: Optional[int] = None
+
+
+class TurnoIn(BaseModel):
+    fecha: str
+    caja: int
+    turno: Optional[str] = None
+    adicionista: Optional[str] = None
+    fact_b: float = 0
+    fact_a: float = 0
+    nc: float = 0
+    anulaciones: float = 0
+    informal: float = 0
+    propinas_tarjeta: float = 0
+    visa_c: float = 0
+    visa_d: float = 0
+    master: float = 0
+    maestro: float = 0
+    amex: float = 0
+    otras_tarjetas: float = 0
+    mp: float = 0
+    rappi: float = 0
+    glovo: float = 0
+    bigbox: float = 0
+    ecom: float = 0
+    transferencias: float = 0
+    cheques: float = 0
+    otros_medios: float = 0
+    efectivo_pesos: float = 0
+    usd_cantidad: float = 0
+    usd_cotizacion: float = 0
+    pax: Optional[int] = None
+    observaciones: Optional[str] = None
+    origen: Optional[str] = "PANTALLA"
+    anexos: List[AnexoIn] = []
+    contabilizar: bool = False
+
+
+_CAMPOS = ["turno", "adicionista", "fact_b", "fact_a", "nc", "anulaciones", "informal", "propinas_tarjeta",
+           "visa_c", "visa_d", "master", "maestro", "amex", "otras_tarjetas", "mp", "rappi", "glovo", "bigbox",
+           "ecom", "transferencias", "cheques", "otros_medios", "efectivo_pesos", "usd_cantidad", "usd_cotizacion",
+           "pax", "observaciones", "origen"]
+_TIPOS = {"GASTO", "DEUDOR", "INVITACION", "ERROR", "SENA_COBRADA", "SENA_APLICADA"}
+
+
+def _guardar(cur, t: TurnoIn):
+    for a in t.anexos:
+        if a.tipo not in _TIPOS:
+            raise HTTPException(400, f"Tipo de anexo inválido: {a.tipo}")
+    fecha = date.fromisoformat(t.fecha)
+    cur.execute("SELECT id, estado FROM turnos_caja WHERE fecha = %s AND caja = %s FOR UPDATE", (fecha, t.caja))
+    ex = cur.fetchone()
+    if ex and ex["estado"] == "CONTABILIZADO":
+        raise HTTPException(400, f"El turno {t.fecha} caja {t.caja} ya está contabilizado (reabrilo para modificarlo)")
+    vals = [getattr(t, c) for c in _CAMPOS]
+    if ex:
+        cur.execute(f"UPDATE turnos_caja SET {', '.join(c + ' = %s' for c in _CAMPOS)}, actualizado = now() WHERE id = %s",
+                    vals + [ex["id"]])
+        id_turno = ex["id"]
+        cur.execute("DELETE FROM turnos_caja_anexos WHERE id_turno = %s", (id_turno,))
+    else:
+        cur.execute(f"INSERT INTO turnos_caja (fecha, caja, {', '.join(_CAMPOS)}) VALUES (%s, %s, {', '.join(['%s'] * len(_CAMPOS))}) RETURNING id",
+                    [fecha, t.caja] + vals)
+        id_turno = cur.fetchone()["id"]
+    for a in t.anexos:
+        cur.execute("""INSERT INTO turnos_caja_anexos (id_turno, tipo, concepto, id_cuenta, id_titular, nombre, importe,
+                       importe_original, porcentaje, fecha_evento, id_cashflow_existente) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)""",
+                    (id_turno, a.tipo, a.concepto, a.id_cuenta, a.id_titular, a.nombre, a.importe or 0,
+                     a.importe_original, a.porcentaje, a.fecha_evento, a.id_cashflow_existente))
+    return id_turno
+
+
+# ---------------------------------------------------------------- endpoints
+@router.get("/ventas/turnos")
+def listar_turnos(desde: Optional[str] = None, hasta: Optional[str] = None):
+    conn = _conn()
+    try:
+        with conn.cursor() as cur:
+            where, p = [], []
+            if desde:
+                where.append("fecha >= %s"); p.append(desde)
+            if hasta:
+                where.append("fecha <= %s"); p.append(hasta)
+            cur.execute(f"SELECT * FROM turnos_caja {'WHERE ' + ' AND '.join(where) if where else ''} ORDER BY fecha, caja", p)
+            return cur.fetchall()
+    finally:
+        conn.close()
+
+
+@router.get("/ventas/turnos/{id_turno}")
+def ver_turno(id_turno: int):
+    conn = _conn()
+    try:
+        with conn.cursor() as cur:
+            cur.execute("SELECT * FROM turnos_caja WHERE id = %s", (id_turno,))
+            t = cur.fetchone()
+            if not t:
+                raise HTTPException(404, "Turno inexistente")
+            cur.execute("SELECT * FROM turnos_caja_anexos WHERE id_turno = %s ORDER BY id", (id_turno,))
+            anexos = cur.fetchall()
+            t["anexos"] = anexos
+            t["calculo"] = calcular_turno(cur, t, anexos)
+            return t
+    finally:
+        conn.close()
+
+
+@router.post("/ventas/turnos/previsualizar")
+def previsualizar(t: TurnoIn):
+    """Calcula el asiento de un turno sin grabar nada (para la pantalla de la cajera)."""
+    conn = _conn()
+    try:
+        with conn.cursor() as cur:
+            return calcular_turno(cur, t.dict(), [a.dict() for a in t.anexos])
+    finally:
+        conn.close()
+
+
+@router.post("/ventas/turnos")
+def guardar_turno(t: TurnoIn):
+    conn = _conn()
+    try:
+        with conn.cursor() as cur:
+            id_turno = _guardar(cur, t)
+            res = {"ok": True, "id": id_turno}
+            if t.contabilizar:
+                id_asiento, calc = _contabilizar(cur, id_turno)
+                res.update(id_asiento=id_asiento, resumen=calc["resumen"])
+        conn.commit()
+        return res
+    finally:
+        conn.close()
+
+
+@router.post("/ventas/turnos/{id_turno}/contabilizar")
+def contabilizar_turno(id_turno: int):
+    conn = _conn()
+    try:
+        with conn.cursor() as cur:
+            id_asiento, calc = _contabilizar(cur, id_turno)
+        conn.commit()
+        return {"ok": True, "id_asiento": id_asiento, "resumen": calc["resumen"]}
+    finally:
+        conn.close()
+
+
+class ReabrirIn(BaseModel):
+    motivo: Optional[str] = None
+
+
+@router.post("/ventas/turnos/{id_turno}/reabrir")
+def reabrir_turno(id_turno: int, r: ReabrirIn):
+    conn = _conn()
+    try:
+        with conn.cursor() as cur:
+            _reabrir(cur, id_turno, r.motivo)
+        conn.commit()
+        return {"ok": True}
+    finally:
+        conn.close()
+
+
+class ImportarIn(BaseModel):
+    turnos: List[TurnoIn]
+    reemplazar: bool = False   # si el turno ya estaba contabilizado, lo reabre y lo vuelve a generar
+
+
+@router.post("/ventas/importar")
+def importar_turnos(imp: ImportarIn):
+    """Migracion masiva (historia de los subdiarios). Cada turno va en su propia transaccion:
+    si uno falla, los demas siguen y se informa cual fallo."""
+    resultados = []
+    conn = _conn()
+    try:
+        for t in imp.turnos:
+            try:
+                with conn.cursor() as cur:
+                    if imp.reemplazar:
+                        cur.execute("SELECT id FROM turnos_caja WHERE fecha = %s AND caja = %s", (date.fromisoformat(t.fecha), t.caja))
+                        ex = cur.fetchone()
+                        if ex:
+                            _reabrir(cur, ex["id"], "Reimportación")
+                    id_turno = _guardar(cur, t)
+                    out = {"fecha": t.fecha, "caja": t.caja, "ok": True, "id": id_turno}
+                    if t.contabilizar:
+                        id_asiento, calc = _contabilizar(cur, id_turno)
+                        out.update(id_asiento=id_asiento, dif=calc["resumen"]["diferencia_adicion"])
+                conn.commit()
+                resultados.append(out)
+            except HTTPException as e:
+                conn.rollback()
+                resultados.append({"fecha": t.fecha, "caja": t.caja, "ok": False, "error": e.detail})
+            except Exception as e:
+                conn.rollback()
+                resultados.append({"fecha": t.fecha, "caja": t.caja, "ok": False, "error": str(e)[:200]})
+        return {"ok": all(r["ok"] for r in resultados), "n": len(resultados), "resultados": resultados}
+    finally:
+        conn.close()
+
+
+@router.get("/ventas/config")
+def ver_config():
+    conn = _conn()
+    try:
+        with conn.cursor() as cur:
+            return _config(cur)
+    finally:
+        conn.close()
+
+
+class ConfigIn(BaseModel):
+    clave: str
+    valor: str
+
+
+@router.put("/ventas/config")
+def cambiar_config(c: ConfigIn):
+    if c.clave not in _CONFIG_DEFAULT:
+        raise HTTPException(400, "Clave desconocida")
+    conn = _conn()
+    try:
+        with conn.cursor() as cur:
+            cur.execute("INSERT INTO ventas_config (clave, valor) VALUES (%s,%s) ON CONFLICT (clave) DO UPDATE SET valor = EXCLUDED.valor",
+                        (c.clave, c.valor))
+        conn.commit()
+        return {"ok": True}
+    finally:
+        conn.close()
+
+
+@router.get("/ventas/resumen_mensual")
+def resumen_mensual(anio: int):
+    """Totales por mes de lo contabilizado (para controlar contra el subdiario)."""
+    conn = _conn()
+    try:
+        with conn.cursor() as cur:
+            cur.execute("""
+                SELECT EXTRACT(MONTH FROM fecha)::int AS mes, COUNT(*) AS turnos,
+                       SUM(fact_b + fact_a + nc + anulaciones) AS formal, SUM(informal) AS informal,
+                       SUM(fact_b + fact_a + nc + anulaciones + informal) AS brutas,
+                       SUM(propinas_tarjeta) AS propinas,
+                       SUM(visa_c + visa_d + master + maestro + amex + otras_tarjetas) AS tarjetas,
+                       SUM(mp) AS mp, SUM(efectivo_pesos) AS efectivo
+                FROM turnos_caja WHERE EXTRACT(YEAR FROM fecha) = %s GROUP BY 1 ORDER BY 1
+            """, (anio,))
+            return cur.fetchall()
+    finally:
+        conn.close()

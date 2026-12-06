@@ -42,6 +42,16 @@ app.add_middleware(
 from circuito_f import router as circuito_f_router
 app.include_router(circuito_f_router)
 
+from ventas import router as ventas_router, asegurar_esquema as _ventas_esquema
+app.include_router(ventas_router)
+
+@app.on_event("startup")
+def _esquema_ventas():
+    try:
+        _ventas_esquema()
+    except Exception as e:
+        print("esquema ventas:", e)
+
 import os
 DB = os.environ.get("DATABASE_URL")
 
