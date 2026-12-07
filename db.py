@@ -31,10 +31,12 @@ URL_DIRECTA = re.sub(r"-pooler(\.)", r"\1", URL)
 CONTEXTO = contextvars.ContextVar("cbc_contexto", default=None)
 
 
-def conectar():
+def conectar(sistema=False):
+    """sistema=True: sin candado (rol dueño). Solo para herramientas del estudio que
+    deben tocar todas las empresas a la vez (p. ej. renombrar una cuenta común)."""
     conn = psycopg2.connect(URL_DIRECTA, cursor_factory=RealDictCursor)
     ctx = CONTEXTO.get()
-    if ctx is None:
+    if ctx is None or sistema:
         return conn
     try:
         with conn.cursor() as cur:

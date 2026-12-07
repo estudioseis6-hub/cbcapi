@@ -97,3 +97,68 @@ def foto(request: Request):
             return out
     finally:
         conn.close()
+
+
+# ---------------------------------------------------------------- renombrar en todo el sistema
+# El CBC guarda los nombres de cuentas y fondos como texto en varias tablas
+# (líneas de asiento, tesorería, fondos, titulares, plan...). Renombrar a mano
+# en un solo lugar deja el resto colgado; esto busca el valor exacto en todas
+# las columnas de texto de todas las tablas (de todas las empresas) y lo
+# cambia en una sola operación. Con aplicar=false solo informa.
+TEXTOS = {"text", "character varying"}
+
+
+def _ocurrencias(cur, valor):
+    cur.execute("""SELECT table_name, column_name FROM information_schema.columns
+                   WHERE table_schema='public' AND data_type = ANY(%s)
+                   AND table_name IN (SELECT table_name FROM information_schema.tables
+                                      WHERE table_schema='public' AND table_type='BASE TABLE')""",
+                (list(TEXTOS),))
+    hallado = []
+    for r in cur.fetchall():
+        cur.execute(sql.SQL("SELECT count(*) AS n FROM {} WHERE {} = %s").format(
+            sql.Identifier(r["table_name"]), sql.Identifier(r["column_name"])), (valor,))
+        n = cur.fetchone()["n"]
+        if n:
+            hallado.append({"tabla": r["table_name"], "columna": r["column_name"], "filas": n})
+    return hallado
+
+
+@router.get("/admin/buscar")
+def buscar(valor: str, request: Request):
+    _exigir_estudio(request)
+    import db
+    conn = db.conectar(sistema=True)
+    try:
+        with conn.cursor() as cur:
+            return _ocurrencias(cur, valor)
+    finally:
+        conn.close()
+
+
+@router.post("/admin/renombrar")
+def renombrar(d: dict, request: Request):
+    _exigir_estudio(request)
+    desde, hasta, aplicar = (d.get("desde") or "").strip(), (d.get("hasta") or "").strip(), bool(d.get("aplicar"))
+    if not desde or not hasta or desde == hasta:
+        raise HTTPException(400, "Faltan los nombres.")
+    import db
+    conn = db.conectar(sistema=True)
+    try:
+        with conn.cursor() as cur:
+            cur.execute("SELECT count(*) AS n FROM plan_de_cuentas WHERE nombre = %s", (hasta,))
+            if cur.fetchone()["n"]:
+                raise HTTPException(400, f"Ya existe una cuenta llamada «{hasta}».")
+            cur.execute("SELECT count(*) AS n FROM fondos WHERE nombre = %s", (hasta,))
+            if cur.fetchone()["n"]:
+                raise HTTPException(400, f"Ya existe un fondo llamado «{hasta}».")
+            hallado = _ocurrencias(cur, desde)
+            if aplicar:
+                for h in hallado:
+                    cur.execute(sql.SQL("UPDATE {} SET {} = %s WHERE {} = %s").format(
+                        sql.Identifier(h["tabla"]), sql.Identifier(h["columna"]), sql.Identifier(h["columna"])),
+                        (hasta, desde))
+                conn.commit()
+            return {"aplicado": aplicar, "cambios": hallado}
+    finally:
+        conn.close()
