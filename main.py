@@ -22,6 +22,8 @@ app = FastAPI()
 from auth import router as auth_router, ControlAcceso, asegurar_esquema as _auth_esquema
 app.add_middleware(ControlAcceso)
 app.include_router(auth_router)
+from admin import router as admin_router
+app.include_router(admin_router)
 
 @app.on_event("startup")
 def _esquema_auth():
