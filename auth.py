@@ -279,6 +279,27 @@ class ControlAcceso(BaseHTTPMiddleware):
         return await call_next(request)
 
 
+def _empresas_que_administra(request: Request) -> Optional[set]:
+    """None = todas (estudio); un conjunto = las empresas donde es Administración; set() = ninguna."""
+    u = usuario_de(request)
+    if not u:
+        return set()
+    if u.get("rol") == "ESTUDIO":
+        return None
+    return {e for e, a in accesos_de(u["uid"]).items() if a["rol"] == "ADMINISTRACION"}
+
+
+def _es_cajera_de(cur, uid: int, empresas: set) -> bool:
+    """El usuario es solo cajero, y en alguna de esas empresas."""
+    cur.execute("SELECT rol FROM usuarios WHERE id = %s", (uid,))
+    r = cur.fetchone()
+    if not r or r["rol"] == "ESTUDIO":
+        return False
+    cur.execute("SELECT empresa_id, rol FROM accesos WHERE usuario_id = %s", (uid,))
+    acc = cur.fetchall()
+    return bool(acc) and all(a["rol"] == "CAJERO" for a in acc) and any(a["empresa_id"] in empresas for a in acc)
+
+
 def _exigir_estudio(request: Request):
     u = usuario_de(request)
     if not u or u.get("rol") != "ESTUDIO":
@@ -425,12 +446,20 @@ def _con_accesos(cur, usuarios: list) -> list:
 
 @router.get("/auth/usuarios")
 def listar_usuarios(request: Request):
-    _exigir_estudio(request)
+    """El estudio ve a todos. Administración ve solo las cajeras de sus empresas."""
+    mias = _empresas_que_administra(request)
+    if mias is not None and not mias:
+        raise HTTPException(403, "Solo el estudio o la administración ven los usuarios.")
     conn = _conn()
     try:
         with conn.cursor() as cur:
             cur.execute("SELECT * FROM usuarios ORDER BY rol, nombre")
-            return _con_accesos(cur, cur.fetchall())
+            todos = _con_accesos(cur, cur.fetchall())
+            if mias is None:
+                return todos
+            return [{**u, "accesos": [a for a in u["accesos"] if a["empresa_id"] in mias]} for u in todos
+                    if u["rol"] != "ESTUDIO" and u["accesos"] and all(a["rol"] == "CAJERO" for a in u["accesos"])
+                    and any(a["empresa_id"] in mias for a in u["accesos"])]
     finally:
         conn.close()
 
@@ -446,7 +475,7 @@ def crear_usuario(d: UsuarioIn, request: Request):
                 if d.rol != "ESTUDIO":
                     raise HTTPException(400, "El primer usuario tiene que ser del estudio.")
             else:
-                _exigir_estudio(request)
+                _solo_cajeras_si_no_es_estudio(request, d)
             _validar(d)
             clave = d.clave or secrets.token_urlsafe(6)
             try:
@@ -464,13 +493,31 @@ def crear_usuario(d: UsuarioIn, request: Request):
         conn.close()
 
 
+def _solo_cajeras_si_no_es_estudio(request: Request, d: UsuarioIn):
+    """Administración puede dar de alta y editar cajeras, solo en sus empresas."""
+    mias = _empresas_que_administra(request)
+    if mias is None:
+        return
+    pedidos = _accesos_pedidos(d, getattr(request.state, "empresa", None))
+    if d.rol != "CAJERO" or not pedidos or any(a.rol != "CAJERO" or a.empresa_id not in mias for a in pedidos):
+        raise HTTPException(403, "Desde administración solo se pueden cargar cajeras de tus empresas. Lo demás, el estudio.")
+
+
 @router.put("/auth/usuarios/{id_usuario}")
 def modificar_usuario(id_usuario: int, d: UsuarioIn, request: Request):
-    _exigir_estudio(request)
+    _solo_cajeras_si_no_es_estudio(request, d)
     _validar(d)
     conn = _conn()
     try:
         with conn.cursor() as cur:
+            mias = _empresas_que_administra(request)
+            if mias is not None:
+                if not _es_cajera_de(cur, id_usuario, mias):
+                    raise HTTPException(403, "Ese usuario lo administra el estudio.")
+                # conserva los accesos que tenga en empresas que no administra
+                cur.execute("SELECT empresa_id, rol, cajero FROM accesos WHERE usuario_id = %s", (id_usuario,))
+                otros = [AccesoIn(**a) for a in cur.fetchall() if a["empresa_id"] not in mias]
+                d.accesos = otros + list(_accesos_pedidos(d, getattr(request.state, "empresa", None)))
             cur.execute("""UPDATE usuarios SET nombre = %s, usuario = %s, rol = %s, cajero = %s, activo = %s
                            WHERE id = %s RETURNING *""",
                         (d.nombre.strip(), d.usuario.strip(), d.rol, (d.cajero or "").strip() or None,
@@ -487,11 +534,13 @@ def modificar_usuario(id_usuario: int, d: UsuarioIn, request: Request):
 
 @router.post("/auth/usuarios/{id_usuario}/blanquear")
 def blanquear_clave(id_usuario: int, request: Request):
-    _exigir_estudio(request)
     clave = secrets.token_urlsafe(6)
     conn = _conn()
     try:
         with conn.cursor() as cur:
+            mias = _empresas_que_administra(request)
+            if mias is not None and not _es_cajera_de(cur, id_usuario, mias):
+                raise HTTPException(403, "Ese usuario lo administra el estudio.")
             cur.execute("UPDATE usuarios SET clave_hash = %s, debe_cambiar = true WHERE id = %s RETURNING id",
                         (_hash(clave), id_usuario))
             if not cur.fetchone():

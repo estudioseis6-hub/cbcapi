@@ -5,7 +5,7 @@ from dotenv import load_dotenv
 import pathlib
 import json
 load_dotenv(dotenv_path=pathlib.Path(__file__).parent / ".env")
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 import psycopg2
 from psycopg2.extras import RealDictCursor
@@ -167,7 +167,25 @@ class FondoIn(BaseModel):
     moneda: str
     grupo: str  # "CORRIENTE" (día a día) o "NO_CORRIENTE" (reserva)
     saldo_inicial: float
-    nombre_cuenta_contable: str
+    nombre_cuenta_contable: Optional[str] = None   # (viejo) crear una cuenta nueva con este nombre
+    cuenta_existente: Optional[str] = None         # (nuevo) usar una cuenta de Disponibilidades que ya existe
+
+@app.get("/fondos/cuentas_disponibles")
+def cuentas_para_fondos():
+    """Cuentas de Disponibilidades (comunes) y, si la usa, qué fondo de esta empresa la usa."""
+    conn = get_conn()
+    try:
+        with conn.cursor() as cur:
+            cur.execute("""
+                SELECT p.nombre, p.niv5, p.niv5_desc,
+                       (SELECT f.nombre FROM fondos f WHERE f.cuenta_patrimonial = p.nombre ORDER BY f.id LIMIT 1) AS en_uso
+                FROM plan_de_cuentas p
+                WHERE p.niv1 = 2 AND p.niv2 = 1 AND p.niv3 = 1 AND p.niv4 = 1 AND COALESCE(p.activo, true)
+                ORDER BY p.niv5, p.niv6
+            """)
+            return cur.fetchall()
+    finally:
+        conn.close()
 
 @app.post("/fondos")
 def crear_fondo(f: FondoIn):
@@ -177,19 +195,34 @@ def crear_fondo(f: FondoIn):
             # Efectivo va dentro de "Efectivo Circulante" (niv5=1); cualquier otro tipo (Banco,
             # Billetera, etc.) va dentro de "Cuentas Bancarias y Otras" (niv5=2) — mismos
             # niveles 1-4 ya fijos para toda cuenta de Disponibilidades.
-            niv5 = 1 if f.tipo == "Efectivo" else 2
-            niv5_desc = "Efectivo Circulante" if niv5 == 1 else "Cuentas Bancarias y Otras"
-            cur.execute("""
-                SELECT COALESCE(MAX(niv6), 0) AS maximo FROM plan_de_cuentas
-                WHERE niv1 = 2 AND niv2 = 1 AND niv3 = 1 AND niv4 = 1 AND niv5 = %s
-            """, (niv5,))
-            siguiente_niv6 = cur.fetchone()["maximo"] + 1
-            id_codigo = f"2.1.1.1.{niv5}.{siguiente_niv6}."
-            cur.execute("""
-                INSERT INTO plan_de_cuentas
-                    (niv1, niv1_desc, niv2, niv2_desc, niv3, niv3_desc, niv4, niv4_desc, niv5, niv5_desc, niv6, niv6_desc, nombre, id_codigo, activo)
-                VALUES (2, 'Patrimonial', 1, 'Activo', 1, 'Activos Corrientes', 1, 'Disponibilidades', %s, %s, %s, %s, %s, %s, true)
-            """, (niv5, niv5_desc, siguiente_niv6, f.nombre_cuenta_contable, f.nombre_cuenta_contable, id_codigo))
+            if f.cuenta_existente:
+                # Multi-empresa: el plan es común; el fondo apunta a una cuenta que ya existe
+                cur.execute("""SELECT 1 FROM plan_de_cuentas WHERE nombre = %s
+                               AND niv1 = 2 AND niv2 = 1 AND niv3 = 1 AND niv4 = 1""", (f.cuenta_existente,))
+                if not cur.fetchone():
+                    raise HTTPException(status_code=400, detail="Esa cuenta no está en Disponibilidades.")
+                cur.execute("SELECT nombre FROM fondos WHERE cuenta_patrimonial = %s LIMIT 1", (f.cuenta_existente,))
+                ocupado = cur.fetchone()
+                if ocupado:
+                    raise HTTPException(status_code=400, detail=f"Esa cuenta ya la usa el fondo «{ocupado['nombre']}».")
+                cuenta = f.cuenta_existente
+            else:
+                if not (f.nombre_cuenta_contable or "").strip():
+                    raise HTTPException(status_code=400, detail="Elegí la cuenta contable del fondo.")
+                cuenta = f.nombre_cuenta_contable
+                niv5 = 1 if f.tipo == "Efectivo" else 2
+                niv5_desc = "Efectivo Circulante" if niv5 == 1 else "Cuentas Bancarias y Otras"
+                cur.execute("""
+                    SELECT COALESCE(MAX(niv6), 0) AS maximo FROM plan_de_cuentas
+                    WHERE niv1 = 2 AND niv2 = 1 AND niv3 = 1 AND niv4 = 1 AND niv5 = %s
+                """, (niv5,))
+                siguiente_niv6 = cur.fetchone()["maximo"] + 1
+                id_codigo = f"2.1.1.1.{niv5}.{siguiente_niv6}."
+                cur.execute("""
+                    INSERT INTO plan_de_cuentas
+                        (niv1, niv1_desc, niv2, niv2_desc, niv3, niv3_desc, niv4, niv4_desc, niv5, niv5_desc, niv6, niv6_desc, nombre, id_codigo, activo)
+                    VALUES (2, 'Patrimonial', 1, 'Activo', 1, 'Activos Corrientes', 1, 'Disponibilidades', %s, %s, %s, %s, %s, %s, true)
+                """, (niv5, niv5_desc, siguiente_niv6, cuenta, cuenta, id_codigo))
             # "slot" solo marca que el Fondo está activo/visible (no es una posición fija de
             # columna) y "orden" define en qué lugar aparece — el siguiente disponible.
             cur.execute("SELECT COALESCE(MAX(slot), 0) AS s, COALESCE(MAX(orden), 0) AS o FROM fondos")
@@ -198,7 +231,7 @@ def crear_fondo(f: FondoIn):
             cur.execute("""
                 INSERT INTO fondos (nombre, abrev, tipo, moneda, grupo, saldo_inicial, es_sistema, cuenta_patrimonial, slot, orden, activo)
                 VALUES (%s, %s, %s, %s, %s, %s, false, %s, %s, %s, true)
-            """, (f.nombre, f.abrev, f.tipo, f.moneda, f.grupo, f.saldo_inicial, f.nombre_cuenta_contable, siguiente_slot, siguiente_orden))
+            """, (f.nombre, f.abrev, f.tipo, f.moneda, f.grupo, f.saldo_inicial, cuenta, siguiente_slot, siguiente_orden))
         conn.commit()
         return {"ok": True}
     finally:
@@ -5140,8 +5173,19 @@ def get_configuracion():
     finally:
         conn.close()
 
+# Configuración que decide solo el estudio (p. ej. al tomar un cliente con un
+# pasado que no tenemos, el primer corte patrimonial)
+SOLO_ESTUDIO = {"convenio_principal", "tenedores_establecimiento", "caba", "obra_social_convenio",
+                "obra_social_codigo_afip", "fecha_inicio_sistema"}
+# Datos de la empresa que también viven en su ficha (empresas): se mantienen iguales
+A_FICHA = {"nombre_fantasia": "nombre", "razon_social": "razon_social", "cuit_empresa": "cuit",
+           "condicion_iva": "condicion_iva"}
+
 @app.put("/configuracion/{clave}")
-def actualizar_configuracion(clave: str, body: dict):
+def actualizar_configuracion(clave: str, body: dict, request: Request):
+    u = getattr(request.state, "usuario", None)
+    if clave in SOLO_ESTUDIO and u and u.get("rol") != "ESTUDIO":
+        raise HTTPException(status_code=403, detail="Ese dato lo define el estudio.")
     conn = get_conn()
     try:
         with conn.cursor() as cur:
@@ -5150,6 +5194,10 @@ def actualizar_configuracion(clave: str, body: dict):
                 VALUES (%s, %s, %s)
                 ON CONFLICT (empresa_id, clave) DO UPDATE SET valor = EXCLUDED.valor
             """, (clave, body.get("valor"), body.get("descripcion")))
+            empresa = getattr(request.state, "empresa", None)
+            valor = (body.get("valor") or "").strip()
+            if clave in A_FICHA and empresa and (valor or clave != "nombre_fantasia"):
+                cur.execute(f"UPDATE empresas SET {A_FICHA[clave]} = %s WHERE id = %s", (valor or None, empresa))
         conn.commit()
         return {"ok": True}
     finally:

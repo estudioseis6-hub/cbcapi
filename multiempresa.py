@@ -82,6 +82,22 @@ def preparar():
             cur.execute("ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON TABLES TO cbc_app")
             cur.execute("ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON SEQUENCES TO cbc_app")
 
+            # ---- cuentas bancarias genéricas (plan común): 1, 2 y 3
+            for nombre in ("Cta. Cte. Bancaria 2", "Cta. Cte. Bancaria 3"):
+                cur.execute("SELECT 1 FROM plan_de_cuentas WHERE nombre = %s", (nombre,))
+                if cur.fetchone():
+                    continue
+                cur.execute("SELECT 1 FROM plan_de_cuentas WHERE nombre = 'Cta. Cte. Bancaria 1'")
+                if not cur.fetchone():
+                    continue          # todavía no se renombró la del banco: se agregan después
+                cur.execute("""SELECT COALESCE(MAX(niv6), 0) + 1 AS n FROM plan_de_cuentas
+                               WHERE niv1 = 2 AND niv2 = 1 AND niv3 = 1 AND niv4 = 1 AND niv5 = 2""")
+                n = cur.fetchone()["n"]
+                cur.execute("""INSERT INTO plan_de_cuentas
+                    (niv1, niv1_desc, niv2, niv2_desc, niv3, niv3_desc, niv4, niv4_desc, niv5, niv5_desc, niv6, niv6_desc, nombre, id_codigo, activo)
+                    VALUES (2, 'Patrimonial', 1, 'Activo', 1, 'Activos Corrientes', 1, 'Disponibilidades', 2,
+                            'Cuentas Bancarias y Otras', %s, %s, %s, %s, true)""", (n, nombre, nombre, f"2.1.1.1.2.{n}."))
+
             # ---- datos de cada empresa con un titular (común): por ahora, el plazo de pago
             cur.execute("SELECT to_regclass('public.titulares_empresa') AS r")
             nueva = not cur.fetchone()["r"]
@@ -190,13 +206,17 @@ def crear_empresa(d: EmpresaIn, request: Request):
         raise HTTPException(403, "Solo el estudio puede dar de alta empresas.")
     if not d.nombre.strip():
         raise HTTPException(400, "Falta el nombre.")
-    conn = db.conectar()
+    conn = db.conectar(sistema=True)     # escribe la Configuración de otra empresa (la nueva)
     try:
         with conn.cursor() as cur:
             cur.execute("""INSERT INTO empresas (nombre, razon_social, cuit, condicion_iva, activa)
                            VALUES (%s,%s,%s,%s,%s) RETURNING id""",
                         (d.nombre.strip(), d.razon_social, d.cuit, d.condicion_iva, d.activa))
             nueva = cur.fetchone()["id"]
+            for clave, valor in (("nombre_fantasia", d.nombre.strip()), ("razon_social", d.razon_social),
+                                 ("cuit_empresa", d.cuit), ("condicion_iva", d.condicion_iva)):
+                if valor:
+                    cur.execute("INSERT INTO configuracion (empresa_id, clave, valor) VALUES (%s, %s, %s)", (nueva, clave, valor))
         conn.commit()
         return {"ok": True, "id": nueva}
     finally:
