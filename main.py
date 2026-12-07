@@ -233,9 +233,12 @@ def crear_fondo(f: FondoIn):
                 """, (niv5, niv5_desc, siguiente_niv6, cuenta, cuenta, id_codigo))
             # "slot" solo marca que el Fondo está activo/visible (no es una posición fija de
             # columna) y "orden" define en qué lugar aparece — el siguiente disponible.
-            cur.execute("SELECT COALESCE(MAX(slot), 0) AS s, COALESCE(MAX(orden), 0) AS o FROM fondos")
-            fila = cur.fetchone()
-            siguiente_slot, siguiente_orden = fila["s"] + 1, fila["o"] + 1
+            # El "slot" es el código del fondo (1EFVO$, 2BCO$, …): la pantalla de Fondos agrupa por él
+            cur.execute("SELECT 1 FROM fondos WHERE slot = %s", (f.abrev,))
+            if cur.fetchone():
+                raise HTTPException(status_code=400, detail=f"Ya hay un fondo con la abreviatura {f.abrev}.")
+            cur.execute("SELECT COALESCE(MAX(orden), 0) AS o FROM fondos")
+            siguiente_slot, siguiente_orden = f.abrev, cur.fetchone()["o"] + 1
             cur.execute("""
                 INSERT INTO fondos (nombre, abrev, tipo, moneda, grupo, saldo_inicial, es_sistema, cuenta_patrimonial, slot, orden, activo)
                 VALUES (%s, %s, %s, %s, %s, %s, false, %s, %s, %s, true)
