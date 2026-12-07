@@ -32,7 +32,7 @@ import psycopg2
 from psycopg2.extras import RealDictCursor
 from datetime import date
 from typing import Optional, List
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel
 
 router = APIRouter()
@@ -494,8 +494,9 @@ def ver_turno(id_turno: int):
 
 
 @router.post("/ventas/turnos/previsualizar")
-def previsualizar(t: TurnoIn):
+def previsualizar(t: TurnoIn, request: Request):
     """Calcula el asiento de un turno sin grabar nada (para la pantalla de la cajera)."""
+    _cajero_es_el_adicionista(t, request)
     conn = _conn()
     try:
         with conn.cursor() as cur:
@@ -504,8 +505,16 @@ def previsualizar(t: TurnoIn):
         conn.close()
 
 
+def _cajero_es_el_adicionista(t: "TurnoIn", request: Request):
+    """Si quien guarda es un cajero, el turno queda a su nombre (no puede cargar por otro)."""
+    u = getattr(request.state, "usuario", None)
+    if u and u.get("rol") == "CAJERO" and u.get("cajero"):
+        t.adicionista = u["cajero"]
+
+
 @router.post("/ventas/turnos")
-def guardar_turno(t: TurnoIn):
+def guardar_turno(t: TurnoIn, request: Request):
+    _cajero_es_el_adicionista(t, request)
     conn = _conn()
     try:
         with conn.cursor() as cur:

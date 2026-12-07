@@ -17,6 +17,19 @@ import uuid
 
 app = FastAPI()
 
+# Usuarios y permisos. Va antes que CORS para que CORS quede por fuera y
+# también ponga sus encabezados en las respuestas 401/403.
+from auth import router as auth_router, ControlAcceso, asegurar_esquema as _auth_esquema
+app.add_middleware(ControlAcceso)
+app.include_router(auth_router)
+
+@app.on_event("startup")
+def _esquema_auth():
+    try:
+        _auth_esquema()
+    except Exception as e:
+        print("esquema auth:", e)
+
 @app.on_event("startup")
 def _esquema_compensaciones():
     """Crea (si falta) lo necesario para compensar en cuenta corriente sin mover plata."""

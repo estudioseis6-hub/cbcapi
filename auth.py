@@ -1,0 +1,373 @@
+# ============================================================
+# AUTH.PY — Usuarios, ingreso y permisos del CBC
+#
+# Roles:
+#   ESTUDIO         ve y hace todo (incluye administrar usuarios)
+#   ADMINISTRACION  ve el CBC y puede reabrir turnos de caja
+#   CAJERO          solo la pantalla de Ventas: cargar y cerrar turnos en borrador
+#
+# El control se enciende/apaga con la clave 'control_activo' de auth_config
+# ('1' = encendido). Mientras está apagado, todo responde como antes y el login
+# ya funciona, para poder crear usuarios antes de exigirlos.
+#
+# Token: base64(json) + "." + firma HMAC-SHA256 con un secreto guardado en la base.
+# ============================================================
+import base64
+import hashlib
+import hmac
+import json
+import os
+import re
+import secrets
+import time
+from typing import Optional
+
+import psycopg2
+from psycopg2.extras import RealDictCursor
+from fastapi import APIRouter, HTTPException, Request
+from fastapi.responses import JSONResponse
+from pydantic import BaseModel
+from starlette.middleware.base import BaseHTTPMiddleware
+
+router = APIRouter()
+
+ROLES = ("ESTUDIO", "ADMINISTRACION", "CAJERO")
+DURACION_TOKEN = 14 * 24 * 3600          # 14 días
+ITERACIONES = 200_000
+
+
+def _conn():
+    return psycopg2.connect(os.environ.get("DATABASE_URL"), cursor_factory=RealDictCursor)
+
+
+def asegurar_esquema():
+    conn = _conn()
+    try:
+        with conn.cursor() as cur:
+            cur.execute("""
+                CREATE TABLE IF NOT EXISTS usuarios (
+                    id serial PRIMARY KEY,
+                    nombre text NOT NULL,
+                    usuario text NOT NULL UNIQUE,
+                    clave_hash text NOT NULL,
+                    rol text NOT NULL,
+                    cajero text,
+                    activo boolean NOT NULL DEFAULT true,
+                    debe_cambiar boolean NOT NULL DEFAULT true,
+                    creado timestamptz NOT NULL DEFAULT now()
+                );
+                CREATE TABLE IF NOT EXISTS auth_config (clave text PRIMARY KEY, valor text);
+            """)
+            cur.execute("INSERT INTO auth_config (clave, valor) VALUES ('secreto', %s) ON CONFLICT (clave) DO NOTHING",
+                        (secrets.token_hex(32),))
+            cur.execute("INSERT INTO auth_config (clave, valor) VALUES ('control_activo', '0') ON CONFLICT (clave) DO NOTHING")
+        conn.commit()
+    finally:
+        conn.close()
+
+
+# ---------------------------------------------------------------- config en memoria (se refresca cada 30 s)
+_cache = {"t": 0, "secreto": None, "activo": False}
+
+
+def _config():
+    if time.time() - _cache["t"] > 30 or _cache["secreto"] is None:
+        conn = _conn()
+        try:
+            with conn.cursor() as cur:
+                cur.execute("SELECT clave, valor FROM auth_config")
+                d = {r["clave"]: r["valor"] for r in cur.fetchall()}
+        finally:
+            conn.close()
+        _cache.update(t=time.time(), secreto=d.get("secreto"), activo=d.get("control_activo") == "1")
+    return _cache
+
+
+# ---------------------------------------------------------------- claves y tokens
+def _hash(clave: str) -> str:
+    sal = secrets.token_hex(16)
+    h = hashlib.pbkdf2_hmac("sha256", clave.encode(), bytes.fromhex(sal), ITERACIONES).hex()
+    return f"{sal}${h}"
+
+
+def _verificar(clave: str, guardado: str) -> bool:
+    try:
+        sal, h = guardado.split("$", 1)
+    except ValueError:
+        return False
+    calc = hashlib.pbkdf2_hmac("sha256", clave.encode(), bytes.fromhex(sal), ITERACIONES).hex()
+    return hmac.compare_digest(calc, h)
+
+
+def _b64(b: bytes) -> str:
+    return base64.urlsafe_b64encode(b).decode().rstrip("=")
+
+
+def _unb64(s: str) -> bytes:
+    return base64.urlsafe_b64decode(s + "=" * (-len(s) % 4))
+
+
+def _firmar(datos: dict) -> str:
+    cuerpo = _b64(json.dumps(datos, separators=(",", ":")).encode())
+    firma = _b64(hmac.new(_config()["secreto"].encode(), cuerpo.encode(), hashlib.sha256).digest())
+    return f"{cuerpo}.{firma}"
+
+
+def leer_token(token: Optional[str]) -> Optional[dict]:
+    if not token or "." not in token:
+        return None
+    cuerpo, firma = token.rsplit(".", 1)
+    esperada = _b64(hmac.new(_config()["secreto"].encode(), cuerpo.encode(), hashlib.sha256).digest())
+    if not hmac.compare_digest(firma, esperada):
+        return None
+    try:
+        datos = json.loads(_unb64(cuerpo))
+    except Exception:
+        return None
+    if datos.get("exp", 0) < time.time():
+        return None
+    return datos
+
+
+def _usuario_publico(u: dict) -> dict:
+    return {"id": u["id"], "nombre": u["nombre"], "usuario": u["usuario"], "rol": u["rol"],
+            "cajero": u.get("cajero"), "activo": u["activo"], "debe_cambiar": u["debe_cambiar"]}
+
+
+def usuario_de(request: Request) -> Optional[dict]:
+    """El usuario de la sesión (lo deja el middleware); None si no hay sesión."""
+    return getattr(request.state, "usuario", None)
+
+
+# ---------------------------------------------------------------- permisos
+# Lo único que puede usar un CAJERO (método, expresión de la ruta)
+_CAJERO = [
+    ("GET", r"/ventas/turnos"), ("GET", r"/ventas/turnos/\d+"), ("POST", r"/ventas/turnos"),
+    ("POST", r"/ventas/turnos/previsualizar"), ("GET", r"/ventas/config"), ("GET", r"/ventas/nombres"),
+    ("GET", r"/plan_cuentas"), ("GET", r"/titulares"),
+]
+# Rutas abiertas sin sesión (ingreso, y el ping que mantiene despierto el servidor)
+_ABIERTAS = [r"/", r"/ping", r"/auth/login", r"/auth/control", r"/docs", r"/openapi\.json"]
+
+
+def _coincide(lista, metodo, ruta):
+    return any((m is None or m == metodo) and re.fullmatch(p, ruta) for m, p in lista)
+
+
+class ControlAcceso(BaseHTTPMiddleware):
+    async def dispatch(self, request: Request, call_next):
+        ruta = request.url.path.rstrip("/") or "/"
+        metodo = request.method
+        if metodo == "OPTIONS":
+            return await call_next(request)
+        auth = request.headers.get("authorization", "")
+        try:
+            datos = leer_token(auth[7:] if auth.lower().startswith("bearer ") else None)
+            cfg = _config()
+        except Exception as e:          # sin base no hay nada que proteger: que responda el endpoint
+            print("control de acceso:", e)
+            datos, cfg = None, {"activo": False}
+        request.state.usuario = datos
+        if not cfg["activo"] or _coincide([(None, p) for p in _ABIERTAS], metodo, ruta):
+            return await call_next(request)
+        if not datos:
+            return JSONResponse({"detail": "Tenés que ingresar con tu usuario."}, status_code=401)
+        rol = datos.get("rol")
+        if ruta.startswith("/auth/"):
+            return await call_next(request)          # cada endpoint de /auth controla lo suyo
+        if rol == "CAJERO" and not _coincide(_CAJERO, metodo, ruta):
+            return JSONResponse({"detail": "Tu usuario solo tiene acceso a Ventas."}, status_code=403)
+        if re.fullmatch(r"/ventas/turnos/\d+/reabrir", ruta) and rol not in ("ESTUDIO", "ADMINISTRACION"):
+            return JSONResponse({"detail": "Solo administración o el estudio pueden reabrir un turno."}, status_code=403)
+        return await call_next(request)
+
+
+def _exigir_estudio(request: Request):
+    u = usuario_de(request)
+    if not u or u.get("rol") != "ESTUDIO":
+        raise HTTPException(403, "Solo el estudio puede administrar usuarios.")
+
+
+# ---------------------------------------------------------------- endpoints
+class LoginIn(BaseModel):
+    usuario: str
+    clave: str
+
+
+@router.post("/auth/login")
+def login(d: LoginIn):
+    conn = _conn()
+    try:
+        with conn.cursor() as cur:
+            cur.execute("SELECT * FROM usuarios WHERE lower(usuario) = lower(%s)", (d.usuario.strip(),))
+            u = cur.fetchone()
+    finally:
+        conn.close()
+    if not u or not u["activo"] or not _verificar(d.clave, u["clave_hash"]):
+        raise HTTPException(401, "Usuario o clave incorrectos.")
+    token = _firmar({"uid": u["id"], "rol": u["rol"], "nombre": u["nombre"], "cajero": u["cajero"],
+                     "exp": int(time.time()) + DURACION_TOKEN})
+    return {"token": token, "usuario": _usuario_publico(u)}
+
+
+@router.get("/auth/yo")
+def yo(request: Request):
+    d = usuario_de(request)
+    if not d:
+        raise HTTPException(401, "Sin sesión.")
+    conn = _conn()
+    try:
+        with conn.cursor() as cur:
+            cur.execute("SELECT * FROM usuarios WHERE id = %s", (d["uid"],))
+            u = cur.fetchone()
+    finally:
+        conn.close()
+    if not u or not u["activo"]:
+        raise HTTPException(401, "Usuario dado de baja.")
+    return {"usuario": _usuario_publico(u), "control_activo": _config()["activo"]}
+
+
+class CambiarClaveIn(BaseModel):
+    actual: str
+    nueva: str
+
+
+@router.post("/auth/cambiar_clave")
+def cambiar_clave(d: CambiarClaveIn, request: Request):
+    s = usuario_de(request)
+    if not s:
+        raise HTTPException(401, "Sin sesión.")
+    if len(d.nueva) < 6:
+        raise HTTPException(400, "La clave nueva tiene que tener al menos 6 caracteres.")
+    conn = _conn()
+    try:
+        with conn.cursor() as cur:
+            cur.execute("SELECT * FROM usuarios WHERE id = %s", (s["uid"],))
+            u = cur.fetchone()
+            if not u or not _verificar(d.actual, u["clave_hash"]):
+                raise HTTPException(400, "La clave actual no es correcta.")
+            cur.execute("UPDATE usuarios SET clave_hash = %s, debe_cambiar = false WHERE id = %s", (_hash(d.nueva), u["id"]))
+        conn.commit()
+        return {"ok": True}
+    finally:
+        conn.close()
+
+
+class UsuarioIn(BaseModel):
+    nombre: str
+    usuario: str
+    rol: str
+    cajero: Optional[str] = None
+    clave: Optional[str] = None      # al crear; si falta, se genera una provisoria
+    activo: Optional[bool] = True
+
+
+def _validar(d: UsuarioIn):
+    if d.rol not in ROLES:
+        raise HTTPException(400, "Rol inválido.")
+    if not d.nombre.strip() or not re.fullmatch(r"[A-Za-z0-9._-]{3,40}", d.usuario.strip()):
+        raise HTTPException(400, "Usuario inválido: de 3 a 40 letras, números, punto, guion o guion bajo.")
+    if d.rol == "CAJERO" and not (d.cajero or "").strip():
+        raise HTTPException(400, "Para un cajero, elegí su nombre de la lista de cajeros.")
+
+
+@router.get("/auth/usuarios")
+def listar_usuarios(request: Request):
+    _exigir_estudio(request)
+    conn = _conn()
+    try:
+        with conn.cursor() as cur:
+            cur.execute("SELECT * FROM usuarios ORDER BY rol, nombre")
+            return [_usuario_publico(u) for u in cur.fetchall()]
+    finally:
+        conn.close()
+
+
+@router.post("/auth/usuarios")
+def crear_usuario(d: UsuarioIn, request: Request):
+    conn = _conn()
+    try:
+        with conn.cursor() as cur:
+            cur.execute("SELECT count(*) AS n FROM usuarios")
+            primero = cur.fetchone()["n"] == 0
+            if primero:
+                if d.rol != "ESTUDIO":
+                    raise HTTPException(400, "El primer usuario tiene que ser del estudio.")
+            else:
+                _exigir_estudio(request)
+            _validar(d)
+            clave = d.clave or secrets.token_urlsafe(6)
+            try:
+                cur.execute("""INSERT INTO usuarios (nombre, usuario, clave_hash, rol, cajero, activo, debe_cambiar)
+                               VALUES (%s, %s, %s, %s, %s, %s, true) RETURNING *""",
+                            (d.nombre.strip(), d.usuario.strip(), _hash(clave), d.rol,
+                             (d.cajero or "").strip() or None, d.activo is not False))
+            except psycopg2.errors.UniqueViolation:
+                raise HTTPException(400, "Ese usuario ya existe.")
+            u = cur.fetchone()
+        conn.commit()
+        return {"usuario": _usuario_publico(u), "clave_provisoria": clave}
+    finally:
+        conn.close()
+
+
+@router.put("/auth/usuarios/{id_usuario}")
+def modificar_usuario(id_usuario: int, d: UsuarioIn, request: Request):
+    _exigir_estudio(request)
+    _validar(d)
+    conn = _conn()
+    try:
+        with conn.cursor() as cur:
+            cur.execute("""UPDATE usuarios SET nombre = %s, usuario = %s, rol = %s, cajero = %s, activo = %s
+                           WHERE id = %s RETURNING *""",
+                        (d.nombre.strip(), d.usuario.strip(), d.rol, (d.cajero or "").strip() or None,
+                         d.activo is not False, id_usuario))
+            u = cur.fetchone()
+            if not u:
+                raise HTTPException(404, "Usuario inexistente.")
+        conn.commit()
+        return {"usuario": _usuario_publico(u)}
+    finally:
+        conn.close()
+
+
+@router.post("/auth/usuarios/{id_usuario}/blanquear")
+def blanquear_clave(id_usuario: int, request: Request):
+    _exigir_estudio(request)
+    clave = secrets.token_urlsafe(6)
+    conn = _conn()
+    try:
+        with conn.cursor() as cur:
+            cur.execute("UPDATE usuarios SET clave_hash = %s, debe_cambiar = true WHERE id = %s RETURNING id",
+                        (_hash(clave), id_usuario))
+            if not cur.fetchone():
+                raise HTTPException(404, "Usuario inexistente.")
+        conn.commit()
+        return {"clave_provisoria": clave}
+    finally:
+        conn.close()
+
+
+class ControlIn(BaseModel):
+    activo: bool
+
+
+@router.get("/auth/control")
+def ver_control():
+    return {"activo": _config()["activo"]}
+
+
+@router.put("/auth/control")
+def cambiar_control(d: ControlIn, request: Request):
+    u = usuario_de(request)
+    if not u or u.get("rol") != "ESTUDIO":
+        raise HTTPException(403, "Solo el estudio puede encender o apagar el control de acceso.")
+    conn = _conn()
+    try:
+        with conn.cursor() as cur:
+            cur.execute("UPDATE auth_config SET valor = %s WHERE clave = 'control_activo'", ("1" if d.activo else "0",))
+        conn.commit()
+    finally:
+        conn.close()
+    _cache["t"] = 0
+    return {"activo": d.activo}
