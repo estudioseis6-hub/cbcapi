@@ -75,11 +75,11 @@ _CONFIG_DEFAULT = {
     "margen_rendicion": "100",   # $ de diferencia de adicion aceptada (Inicio J21 del subdiario)
     "maf": "0.05",               # margen a facturar sobre medios electronicos (Inicio J13)
     "margen_fiscal": "0.05",     # exceso de facturacion aceptado (Inicio J15)
-    "fondo_efectivo": 8,   # 1 Efectivo $
-    "fondo_usd": 9,        # Efectivo USD
-    "fondo_mp": 13,        # Mercado Pago $
-    "fondo_banco": 12,     # Banco $
-    "fondo_valores": 14,   # Valores (Cheques 3°)
+    "fondo_efectivo": None,   # cada empresa elige sus fondos (Configuración de Ventas)
+    "fondo_usd": None,   # cada empresa elige sus fondos (Configuración de Ventas)
+    "fondo_mp": None,   # cada empresa elige sus fondos (Configuración de Ventas)
+    "fondo_banco": None,   # cada empresa elige sus fondos (Configuración de Ventas)
+    "fondo_valores": None,   # cada empresa elige sus fondos (Configuración de Ventas)
 }
 
 
@@ -135,6 +135,8 @@ def asegurar_esquema():
                 ALTER TABLE plan_de_cuentas ADD COLUMN IF NOT EXISTS codigo_interno text;
             """)
             for k, v in _CONFIG_DEFAULT.items():
+                if v is None:
+                    continue
                 cur.execute("INSERT INTO ventas_config (empresa_id, clave, valor) SELECT id, %s, %s FROM empresas ON CONFLICT DO NOTHING", (k, str(v)))
             for codigo, (nombre, modelo) in _CUENTAS.items():
                 cur.execute("SELECT id FROM plan_de_cuentas WHERE codigo_interno = %s", (codigo,))
@@ -185,6 +187,8 @@ def _config(cur):
 
 
 def _cuenta_fondo(cur, id_fondo):
+    if not id_fondo:
+        raise HTTPException(400, "Falta elegir los fondos de Ventas (efectivo, dólares, MP, banco, cheques) en Configuración.")
     cur.execute("SELECT nombre, cuenta_patrimonial FROM fondos WHERE id = %s", (id_fondo,))
     f = cur.fetchone()
     if not f:

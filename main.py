@@ -212,7 +212,7 @@ def get_titulares():
             cur.execute("""
                 SELECT id, nombre, nivel1, nivel2, nivel3, nivel4,
                        COALESCE(tipo_titular, 'PROVEEDOR') tipo_titular,
-                       COALESCE(plazo_pago, 0) plazo_pago,
+                       COALESCE((SELECT te.plazo_pago FROM titulares_empresa te WHERE te.id_titular = titulares.id), 0) plazo_pago,
                        cod1, cod2, cod3, cod4, cod5, cod6, cod7, cod8, cod9, cod10,
                        cod1_id, cod2_id, cod3_id, cod4_id, cod5_id, cod6_id, cod7_id, cod8_id, cod9_id, cod10_id,
                        fondo_def, razon_social, cuit, cond_fiscal,
@@ -272,14 +272,26 @@ def crear_titular(t: TitularIn):
                        cod1, cod2, cod3, cod4, cod5, cod6, cod7, cod8, cod9, cod10,
                        fondo_def, genera_cc, activo, iva_default, cuenta_patrimonial)
                 VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                RETURNING id
             """, (t.nombre, t.nivel1, t.nivel2, t.nivel3, t.nivel4, t.tipo_titular, t.plazo_pago,
                   t.razon_social, t.cuit, t.cond_fiscal,
                   t.cod1, t.cod2, t.cod3, t.cod4, t.cod5, t.cod6, t.cod7, t.cod8, t.cod9, t.cod10,
                   t.fondo_def, t.genera_cc, t.activo, t.iva_default, t.cuenta_patrimonial))
+            nuevo = cur.fetchone()
+            if nuevo:
+                _guardar_plazo(cur, nuevo["id"], t.plazo_pago)
         conn.commit()
         return {"ok": True}
     finally:
         conn.close()
+
+def _guardar_plazo(cur, id_titular, plazo):
+    """El plazo de pago es de cada empresa con ese titular (tabla titulares_empresa)."""
+    if plazo is None:
+        return
+    cur.execute("""INSERT INTO titulares_empresa (id_titular, plazo_pago) VALUES (%s, %s)
+                   ON CONFLICT (empresa_id, id_titular) DO UPDATE SET plazo_pago = EXCLUDED.plazo_pago""",
+                (str(id_titular), int(plazo or 0)))
 
 @app.put("/titulares/{id}")
 def actualizar_titular(id: str, t: TitularIn):
@@ -308,6 +320,7 @@ def actualizar_titular(id: str, t: TitularIn):
                   t.cod1, t.cod2, t.cod3, t.cod4, t.cod5,
                   t.cod6, t.cod7, t.cod8, t.cod9, t.cod10,
                   t.fondo_def, t.genera_cc, t.activo, t.iva_default, t.cuenta_patrimonial, id))
+            _guardar_plazo(cur, id, t.plazo_pago)
         conn.commit()
         return {"ok": True}
     finally:
@@ -1145,13 +1158,9 @@ def _crear_comprobante(cur, c: ComprobanteIn):
                 r = cur.fetchone()
                 id_fondo = r["id"] if r else None
         else:
-            cur.execute("SELECT f.id FROM titulares t JOIN fondos f ON f.nombre = t.fondo_def WHERE t.id = %s", (str(c.id_titular),))
-            r = cur.fetchone()
-            id_fondo = r["id"] if r else None
-            # Si el Titular tampoco tiene un Fondo propio configurado, se presume el
-            # default general de facturas formales (Configuración) — toda factura
-            # formal se asume pagada por Banco salvo que se indique lo contrario, y
-            # cuál Banco puntual queda a elección del usuario en Configuración.
+            # Factura formal: se presume pagada por medios electrónicos, con el fondo
+            # por defecto para facturas de la Configuración de la empresa (banco o MP).
+            id_fondo = None
             if not id_fondo:
                 cur.execute("SELECT valor FROM configuracion WHERE clave = 'fondo_default_facturas'")
                 cfg = cur.fetchone()
@@ -1167,7 +1176,7 @@ def _crear_comprobante(cur, c: ComprobanteIn):
         return {"ok": False, "sin_fondo": True}
     plazo = None
     if not c.fecha_vencimiento:
-        cur.execute("SELECT plazo_pago FROM titulares WHERE id = %s", (str(c.id_titular),))
+        cur.execute("SELECT plazo_pago FROM titulares_empresa WHERE id_titular = %s", (str(c.id_titular),))
         row = cur.fetchone()
         if row and row["plazo_pago"] and row["plazo_pago"] > 0:
             plazo = row["plazo_pago"]
@@ -2078,7 +2087,7 @@ def actualizar_operacion(id: int, o: OperacionUpdateIn):
             if o.fecha_vencimiento:
                 fecha_vto = date.fromisoformat(o.fecha_vencimiento)
             else:
-                cur.execute("SELECT plazo_pago FROM titulares WHERE id = (SELECT id_titular FROM operaciones WHERE id = %s)", (id,))
+                cur.execute("SELECT plazo_pago FROM titulares_empresa WHERE id_titular = (SELECT id_titular FROM operaciones WHERE id = %s)", (id,))
                 t_row = cur.fetchone()
                 plazo = t_row["plazo_pago"] if t_row and t_row["plazo_pago"] else 0
                 fecha_vto = fecha + timedelta(days=plazo if plazo > 0 else 30)
@@ -2230,7 +2239,7 @@ async def analizar_facturas(archivos: list[UploadFile] = File(...)):
         with conn.cursor() as cur:
             cur.execute("""
                 SELECT id, regexp_replace(COALESCE(cuit,''), '\\D', '', 'g') AS cuit_norm,
-                       nombre, razon_social, plazo_pago, fondo_def
+                       nombre, razon_social, COALESCE((SELECT te.plazo_pago FROM titulares_empresa te WHERE te.id_titular = titulares.id), 0) AS plazo_pago
                 FROM titulares
             """)
             titulares = cur.fetchall()
@@ -2330,6 +2339,7 @@ def crear_titular_factura(t: TitularNuevoIn):
             """, (t.nombre, t.razon_social or t.nombre, _solo_digitos(t.cuit),
                   t.nivel1, t.tipo_titular, t.plazo_pago))
             nuevo_id = cur.fetchone()["id"]
+            _guardar_plazo(cur, nuevo_id, t.plazo_pago)
         conn.commit()
         return {"ok": True, "id": nuevo_id, "nombre": t.nombre, "plazo_pago": t.plazo_pago}
     finally:
@@ -2363,10 +2373,17 @@ def vincular_titular_factura(id: str, v: VincularTitularIn):
                     RETURNING id, nombre, plazo_pago
                 """, (_solo_digitos(v.cuit), v.razon_social, id))
             row = cur.fetchone()
+            plazo = None
+            if row:
+                if v.plazo_pago is not None:
+                    _guardar_plazo(cur, row["id"], v.plazo_pago)
+                cur.execute("SELECT plazo_pago FROM titulares_empresa WHERE id_titular = %s", (str(row["id"]),))
+                p = cur.fetchone()
+                plazo = p["plazo_pago"] if p else 0
         conn.commit()
         if not row:
             return {"ok": False, "error": "Titular no encontrado"}
-        return {"ok": True, "id": row["id"], "nombre": row["nombre"], "plazo_pago": row["plazo_pago"]}
+        return {"ok": True, "id": row["id"], "nombre": row["nombre"], "plazo_pago": plazo}
     finally:
         conn.close()
 
@@ -3791,7 +3808,7 @@ def guardar_factura(c: FacturaGuardarIn):
             id_operacion = cur.fetchone()["id"]
             plazo = None
             if not c.fecha_vencimiento:
-                cur.execute("SELECT plazo_pago FROM titulares WHERE id = %s", (id_titular,))
+                cur.execute("SELECT plazo_pago FROM titulares_empresa WHERE id_titular = %s", (id_titular,))
                 row = cur.fetchone()
                 if row and row["plazo_pago"] and row["plazo_pago"] > 0:
                     plazo = row["plazo_pago"]
@@ -3800,10 +3817,11 @@ def guardar_factura(c: FacturaGuardarIn):
                 fecha_vto = date.fromisoformat(c.fecha_vencimiento) if c.fecha_vencimiento else fecha + timedelta(days=plazo)
                 id_fondo = c.id_fondo
                 if not id_fondo:
-                    cur.execute("SELECT f.id FROM titulares t JOIN fondos f ON f.nombre = t.fondo_def WHERE t.id = %s", (id_titular,))
+                    # Formal: el fondo por defecto para facturas de la Configuración de la empresa
+                    cur.execute("SELECT valor FROM configuracion WHERE clave = 'fondo_default_facturas'")
                     r = cur.fetchone()
-                    if r:
-                        id_fondo = r["id"]
+                    if r and r["valor"]:
+                        id_fondo = int(r["valor"])
                 if id_fondo:
                     cur.execute("""
                         INSERT INTO cashflow (mes, fecha, id_titular, detalle, importe, id_fondo, id_operacion, confirmado)

@@ -26,7 +26,7 @@ DE_EMPRESA = [
     "fondos", "imputacion_producto",
     "liquidacion_detalle", "liquidaciones",
     "operaciones", "operaciones_items", "reimputaciones", "saldos_iniciales",
-    "turnos_caja", "turnos_caja_anexos", "ventas_config",
+    "turnos_caja", "turnos_caja_anexos", "ventas_config", "titulares_empresa",
 ]
 
 # Restricciones de "no repetir" que pasan a valer dentro de cada empresa
@@ -81,6 +81,22 @@ def preparar():
             cur.execute("GRANT ALL ON ALL SEQUENCES IN SCHEMA public TO cbc_app")
             cur.execute("ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON TABLES TO cbc_app")
             cur.execute("ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON SEQUENCES TO cbc_app")
+
+            # ---- datos de cada empresa con un titular (común): por ahora, el plazo de pago
+            cur.execute("SELECT to_regclass('public.titulares_empresa') AS r")
+            nueva = not cur.fetchone()["r"]
+            cur.execute("""
+                CREATE TABLE IF NOT EXISTS titulares_empresa (
+                    empresa_id int NOT NULL DEFAULT current_setting('app.empresa')::int REFERENCES empresas(id),
+                    id_titular text NOT NULL,
+                    plazo_pago int NOT NULL DEFAULT 0,
+                    PRIMARY KEY (empresa_id, id_titular)
+                )""")
+            if nueva:
+                # Los plazos que hoy tiene cada titular pasan a ser los de Tavlon
+                cur.execute("""INSERT INTO titulares_empresa (empresa_id, id_titular, plazo_pago)
+                               SELECT 1, id::text, plazo_pago FROM titulares WHERE COALESCE(plazo_pago, 0) > 0""")
+                cur.execute("GRANT ALL ON titulares_empresa TO cbc_app")
 
             # ---- etiqueta + candado en cada tabla de empresa
             for t in DE_EMPRESA:
