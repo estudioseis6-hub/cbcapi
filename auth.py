@@ -224,6 +224,12 @@ def _empresa_de(request: Request, datos: Optional[dict]):
     return pedida, efectivo, None
 
 
+class _SinEmpresa:
+    """La misma consulta, como si no hubiera pedido empresa."""
+    def __init__(self, request):
+        self.headers = {}
+
+
 class ControlAcceso(BaseHTTPMiddleware):
     async def dispatch(self, request: Request, call_next):
         ruta = request.url.path.rstrip("/") or "/"
@@ -240,6 +246,10 @@ class ControlAcceso(BaseHTTPMiddleware):
         request.state.usuario = datos
         # Empresa con la que trabaja esta consulta (multi-empresa, ver db.py)
         empresa, datos, error = _empresa_de(request, datos)
+        if error and ruta.startswith("/auth/"):
+            # /auth (ingreso, yo, cambiar clave) no depende de la empresa: si la que
+            # recordaba la pantalla ya no corresponde, que igual pueda volver a elegir
+            empresa, datos, error = _empresa_de(_SinEmpresa(request), request.state.usuario)
         if error:
             return JSONResponse({"detail": error}, status_code=403)
         request.state.usuario = datos
