@@ -152,15 +152,17 @@ def _es_estudio(request: Request) -> bool:
 
 @router.get("/empresas")
 def listar_empresas(request: Request):
-    """Las empresas que puede elegir quien consulta. Por ahora: el estudio ve todas;
-    los demás, solo la inicial (hasta que estén los accesos por empresa)."""
+    """Las empresas que puede elegir quien consulta: el estudio, todas; los demás, las de sus accesos."""
     conn = db.conectar()
     try:
         with conn.cursor() as cur:
             if _es_estudio(request):
                 cur.execute("SELECT id, nombre, razon_social, cuit, condicion_iva, activa FROM empresas ORDER BY id")
             else:
-                cur.execute("SELECT id, nombre, razon_social, cuit, condicion_iva, activa FROM empresas WHERE id = 1")
+                import auth
+                u = getattr(request.state, "usuario", None) or {}
+                ids = list(auth.accesos_de(u["uid"]).keys()) if u.get("uid") else []
+                cur.execute("SELECT id, nombre, razon_social, cuit, condicion_iva, activa FROM empresas WHERE id = ANY(%s) ORDER BY id", (ids,))
             return cur.fetchall()
     finally:
         conn.close()
