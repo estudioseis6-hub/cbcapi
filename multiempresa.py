@@ -127,3 +127,76 @@ def preparar():
         conn.commit()
     finally:
         conn.close()
+
+
+# ---------------------------------------------------------------- ficha de empresas (pantalla)
+from typing import Optional
+from fastapi import APIRouter, HTTPException, Request
+from pydantic import BaseModel
+
+router = APIRouter()
+
+
+class EmpresaIn(BaseModel):
+    nombre: str
+    razon_social: Optional[str] = None
+    cuit: Optional[str] = None
+    condicion_iva: Optional[str] = None
+    activa: bool = True
+
+
+def _es_estudio(request: Request) -> bool:
+    u = getattr(request.state, "usuario", None)
+    return bool(u and u.get("rol") == "ESTUDIO")
+
+
+@router.get("/empresas")
+def listar_empresas(request: Request):
+    """Las empresas que puede elegir quien consulta. Por ahora: el estudio ve todas;
+    los demás, solo la inicial (hasta que estén los accesos por empresa)."""
+    conn = db.conectar()
+    try:
+        with conn.cursor() as cur:
+            if _es_estudio(request):
+                cur.execute("SELECT id, nombre, razon_social, cuit, condicion_iva, activa FROM empresas ORDER BY id")
+            else:
+                cur.execute("SELECT id, nombre, razon_social, cuit, condicion_iva, activa FROM empresas WHERE id = 1")
+            return cur.fetchall()
+    finally:
+        conn.close()
+
+
+@router.post("/empresas")
+def crear_empresa(d: EmpresaIn, request: Request):
+    if not _es_estudio(request):
+        raise HTTPException(403, "Solo el estudio puede dar de alta empresas.")
+    if not d.nombre.strip():
+        raise HTTPException(400, "Falta el nombre.")
+    conn = db.conectar()
+    try:
+        with conn.cursor() as cur:
+            cur.execute("""INSERT INTO empresas (nombre, razon_social, cuit, condicion_iva, activa)
+                           VALUES (%s,%s,%s,%s,%s) RETURNING id""",
+                        (d.nombre.strip(), d.razon_social, d.cuit, d.condicion_iva, d.activa))
+            nueva = cur.fetchone()["id"]
+        conn.commit()
+        return {"ok": True, "id": nueva}
+    finally:
+        conn.close()
+
+
+@router.put("/empresas/{id_empresa}")
+def modificar_empresa(id_empresa: int, d: EmpresaIn, request: Request):
+    if not _es_estudio(request):
+        raise HTTPException(403, "Solo el estudio puede modificar empresas.")
+    conn = db.conectar()
+    try:
+        with conn.cursor() as cur:
+            cur.execute("""UPDATE empresas SET nombre=%s, razon_social=%s, cuit=%s, condicion_iva=%s, activa=%s
+                           WHERE id=%s""", (d.nombre.strip(), d.razon_social, d.cuit, d.condicion_iva, d.activa, id_empresa))
+            if cur.rowcount == 0:
+                raise HTTPException(404, "Empresa inexistente.")
+        conn.commit()
+        return {"ok": True}
+    finally:
+        conn.close()

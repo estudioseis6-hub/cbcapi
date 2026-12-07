@@ -26,6 +26,7 @@ from admin import router as admin_router
 app.include_router(admin_router)
 
 import multiempresa as _multiempresa
+app.include_router(_multiempresa.router)
 
 @app.on_event("startup")
 def _esquema_multiempresa():
