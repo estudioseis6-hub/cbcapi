@@ -57,6 +57,14 @@ def _esquema_compensaciones():
     except Exception as e:
         print("esquema compensaciones:", e)
 
+from fastapi.responses import JSONResponse as _JSONResponse
+import traceback as _traceback
+
+@app.exception_handler(Exception)
+async def _error_inesperado(request, exc):
+    print("error inesperado:", request.method, request.url.path, "".join(_traceback.format_exception(exc))[-1500:])
+    return _JSONResponse({"detail": f"Error inesperado: {type(exc).__name__}: {exc}"[:400]}, status_code=500)
+
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],

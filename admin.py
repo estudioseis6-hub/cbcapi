@@ -162,3 +162,19 @@ def renombrar(d: dict, request: Request):
             return {"aplicado": aplicar, "cambios": hallado}
     finally:
         conn.close()
+
+
+@router.get("/admin/disparadores")
+def disparadores(request: Request):
+    """Triggers de la base y el código de sus funciones (para revisar efectos ocultos)."""
+    _exigir_estudio(request)
+    import db
+    conn = db.conectar(sistema=True)
+    try:
+        with conn.cursor() as cur:
+            cur.execute("""SELECT c.relname AS tabla, t.tgname AS nombre, p.proname AS funcion, pg_get_functiondef(p.oid) AS codigo
+                           FROM pg_trigger t JOIN pg_class c ON c.oid = t.tgrelid JOIN pg_proc p ON p.oid = t.tgfoid
+                           WHERE NOT t.tgisinternal AND c.relnamespace = 'public'::regnamespace ORDER BY 1, 2""")
+            return cur.fetchall()
+    finally:
+        conn.close()
