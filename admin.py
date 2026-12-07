@@ -24,7 +24,8 @@ NUMERICOS = {"integer", "bigint", "smallint", "numeric", "real", "double precisi
 
 
 def _conn():
-    return psycopg2.connect(os.environ.get("DATABASE_URL"), cursor_factory=RealDictCursor)
+    import db
+    return db.conectar()
 
 
 def _exigir_estudio(request: Request):

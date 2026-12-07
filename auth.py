@@ -23,6 +23,7 @@ import time
 from typing import Optional
 
 import psycopg2
+import db
 from psycopg2.extras import RealDictCursor
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import JSONResponse
@@ -37,7 +38,8 @@ ITERACIONES = 200_000
 
 
 def _conn():
-    return psycopg2.connect(os.environ.get("DATABASE_URL"), cursor_factory=RealDictCursor)
+    import db
+    return db.conectar()
 
 
 def asegurar_esquema():
@@ -154,6 +156,23 @@ def _coincide(lista, metodo, ruta):
     return any((m is None or m == metodo) and re.fullmatch(p, ruta) for m, p in lista)
 
 
+EMPRESA_INICIAL = 1   # Tavlon: la que se usa mientras la pantalla todavía no elige empresa
+
+
+def _empresa_de(request: Request, datos: Optional[dict]):
+    """(empresa, error). La pantalla manda la empresa elegida en el encabezado X-Empresa."""
+    pedido = request.headers.get("x-empresa")
+    try:
+        empresa = int(pedido) if pedido else EMPRESA_INICIAL
+    except ValueError:
+        return None, "Empresa inválida."
+    rol = (datos or {}).get("rol")
+    if datos and rol != "ESTUDIO" and empresa != EMPRESA_INICIAL:
+        # Hasta que estén los accesos por empresa, los demás roles solo trabajan en la inicial
+        return None, "No tenés acceso a esa empresa."
+    return empresa, None
+
+
 class ControlAcceso(BaseHTTPMiddleware):
     async def dispatch(self, request: Request, call_next):
         ruta = request.url.path.rstrip("/") or "/"
@@ -168,6 +187,18 @@ class ControlAcceso(BaseHTTPMiddleware):
             print("control de acceso:", e)
             datos, cfg = None, {"activo": False}
         request.state.usuario = datos
+        # Empresa con la que trabaja esta consulta (multi-empresa, ver db.py)
+        empresa, error = _empresa_de(request, datos)
+        if error:
+            return JSONResponse({"detail": error}, status_code=403)
+        request.state.empresa = empresa
+        marca = db.CONTEXTO.set({"empresa": empresa})
+        try:
+            return await self._seguir(request, call_next, ruta, metodo, datos, cfg)
+        finally:
+            db.CONTEXTO.reset(marca)
+
+    async def _seguir(self, request, call_next, ruta, metodo, datos, cfg):
         if not cfg["activo"] or _coincide([(None, p) for p in _ABIERTAS], metodo, ruta):
             return await call_next(request)
         if not datos:

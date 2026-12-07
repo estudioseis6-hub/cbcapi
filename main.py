@@ -25,6 +25,15 @@ app.include_router(auth_router)
 from admin import router as admin_router
 app.include_router(admin_router)
 
+import multiempresa as _multiempresa
+
+@app.on_event("startup")
+def _esquema_multiempresa():
+    try:
+        _multiempresa.preparar()
+    except Exception as e:
+        print("esquema multiempresa:", e)
+
 @app.on_event("startup")
 def _esquema_auth():
     try:
@@ -70,8 +79,10 @@ def _esquema_ventas():
 import os
 DB = os.environ.get("DATABASE_URL")
 
+import db as _db
+
 def get_conn():
-    return psycopg2.connect(DB, cursor_factory=RealDictCursor)
+    return _db.conectar()
 
 @app.get("/")
 def root():
@@ -3806,7 +3817,7 @@ def guardar_factura(c: FacturaGuardarIn):
                     cur.execute("""
                         INSERT INTO imputacion_producto (patron_producto, id_titular, cod_cuenta)
                         VALUES (%s, %s, %s)
-                        ON CONFLICT (lower(patron_producto), COALESCE(id_titular, ''))
+                        ON CONFLICT (empresa_id, lower(patron_producto), COALESCE(id_titular, ''))
                         DO UPDATE SET cod_cuenta = EXCLUDED.cod_cuenta, creado_en = now()
                     """, (it.producto, id_titular, it.cod_cuenta))
         conn.commit()
@@ -5118,7 +5129,7 @@ def actualizar_configuracion(clave: str, body: dict):
             cur.execute("""
                 INSERT INTO configuracion (clave, valor, descripcion)
                 VALUES (%s, %s, %s)
-                ON CONFLICT (clave) DO UPDATE SET valor = EXCLUDED.valor
+                ON CONFLICT (empresa_id, clave) DO UPDATE SET valor = EXCLUDED.valor
             """, (clave, body.get("valor"), body.get("descripcion")))
         conn.commit()
         return {"ok": True}
