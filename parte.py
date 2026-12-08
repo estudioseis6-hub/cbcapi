@@ -89,7 +89,7 @@ def _turnos(id_empresa):
                     invit -= _n(a["importe_original"]) * _n(a["porcentaje"])
                 else:
                     invit -= abs(_n(a.get("importe")))
-        errores = sum(_n(a.get("importe")) for a in ax if a["tipo"] == "ERROR")
+        errores = sum(_n(a.get("importe")) for a in ax if a["tipo"] in ("ERROR", "ERROR_COBRO"))
         operF = _n(t["fact_b"]) + _n(t["fact_a"])
         err = _n(t["nc"]) + _n(t["anulaciones"]) + errores
         operI = _n(t["informal"])

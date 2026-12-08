@@ -65,6 +65,7 @@ _CUENTAS = {
     "DEUDORES_VENTAS": ("Deudores por Ventas", "Otros Creditos Corrientes"),
     "SENAS_ADELANTO": ("Señas Cobradas por Adelantado", "Propinas Cobradas Pendientes de Distribución"),
     "DIF_ADICION": ("Diferencias de Adición", "Comisiones Tarjetas de Crédito"),
+    "ERRORES_COBRO": ("Errores de Cobro", "Diferencias de Adición"),
 }
 
 _CONFIG_DEFAULT = {
@@ -119,7 +120,7 @@ def asegurar_esquema():
                 CREATE TABLE IF NOT EXISTS turnos_caja_anexos (
                     id serial PRIMARY KEY,
                     id_turno int REFERENCES turnos_caja(id) ON DELETE CASCADE,
-                    tipo text NOT NULL,          -- GASTO | PROPINAS_PAGADAS | DEUDOR | INVITACION | ERROR | SENA_COBRADA | SENA_APLICADA
+                    tipo text NOT NULL,          -- GASTO | PROPINAS_PAGADAS | DEUDOR | INVITACION | ERROR (en una mesa) | ERROR_COBRO | SENA_COBRADA | SENA_APLICADA
                     concepto text,
                     id_cuenta int,               -- GASTO: cuenta del plan
                     id_titular text,             -- DEUDOR (opcional)
@@ -219,7 +220,11 @@ def calcular_turno(cur, t, anexos):
                 invit -= _r(a["importe_original"]) * float(a["porcentaje"])
             else:
                 invit -= abs(_r(a.get("importe")))
+    # Errores (criterio de Emi, 8-12-2026): si lo que estuvo mal fue una MESA del sistema (ERROR)
+    # cambia la operacion real y va con IVA/INA; si la mesa estaba bien y lo que fallo fue el
+    # COBRO (ERROR_COBRO: posnet, anulaciones, cobro de mas) no es venta: va a "Errores de Cobro".
     errores = sum(_r(a.get("importe")) for a in anexos if a["tipo"] == "ERROR")
+    errores_cobro = _r(sum(_r(a.get("importe")) for a in anexos if a["tipo"] == "ERROR_COBRO"))
     z = _r(brutas + invit + errores)
     propinas = _r(t.get("propinas_tarjeta"))   # canal aparte: no se toca la venta
     base = z
@@ -306,6 +311,14 @@ def calcular_turno(cur, t, anexos):
             lineas += [(cta_ef, imp, 0, desc), (cuenta, 0, imp, desc)]
         fondos.append((cfg["fondo_efectivo"], imp, cuenta, desc, None, a.get("id_titular")))
 
+    # Errores de cobro: fuera de la venta, con su signo (+ = se cobro mas que la operacion)
+    if abs(errores_cobro) >= 0.01:
+        desc = f"{etiqueta} - errores de cobro"
+        if errores_cobro > 0:
+            lineas.append((nombre("ERRORES_COBRO"), 0, errores_cobro, desc))
+        else:
+            lineas.append((nombre("ERRORES_COBRO"), -errores_cobro, 0, desc))
+
     # Diferencia de adicion: lo que no cierra, a cargo del adicionista
     td = _r(sum(l[1] for l in lineas))
     th = _r(sum(l[2] for l in lineas))
@@ -319,7 +332,7 @@ def calcular_turno(cur, t, anexos):
 
     return {
         "resumen": {"formal": _r(formal), "informal": _r(t.get("informal")), "brutas": _r(brutas),
-                    "invitaciones": _r(invit), "errores": _r(errores), "total_turno": z,
+                    "invitaciones": _r(invit), "errores": _r(errores), "errores_cobro": errores_cobro, "total_turno": z,
                     "propinas_tarjeta": propinas, "ventas_netas": ventas, "iva_debito": iva_df, "ina": ina,
                     "efectivo_ventas": efectivo_ventas, "gastos_caja": total_gastos, "tarjetas": tarjetas,
                     "diferencia_adicion": dif},
@@ -435,7 +448,7 @@ _CAMPOS = ["turno", "adicionista", "fact_b", "fact_a", "nc", "anulaciones", "inf
            "visa_c", "visa_d", "master", "maestro", "amex", "otras_tarjetas", "mp", "rappi", "glovo", "bigbox",
            "ecom", "transferencias", "cheques", "otros_medios", "efectivo_pesos", "usd_cantidad", "usd_cotizacion",
            "pax", "observaciones", "origen"]
-_TIPOS = {"GASTO", "PROPINAS_PAGADAS", "DEUDOR", "INVITACION", "ERROR", "SENA_COBRADA", "SENA_APLICADA"}
+_TIPOS = {"GASTO", "PROPINAS_PAGADAS", "DEUDOR", "INVITACION", "ERROR", "ERROR_COBRO", "SENA_COBRADA", "SENA_APLICADA"}
 
 
 def _guardar(cur, t: TurnoIn):
@@ -699,7 +712,7 @@ def resumen_anual(anio: int):
                     m["invit"] -= float(a["importe_original"]) * float(a["porcentaje"])
                 else:
                     m["invit"] -= abs(imp)
-            elif a["tipo"] == "ERROR":
+            elif a["tipo"] in ("ERROR", "ERROR_COBRO"):   # el resumen sigue la hoja de Google: todos
                 m["errores"] += imp
             elif a["tipo"] in ("GASTO", "PROPINAS_PAGADAS"):
                 m["gastos"] += imp                     # negativo = salida de caja
