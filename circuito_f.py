@@ -21,7 +21,8 @@ router = APIRouter()
 
 
 def _conn():
-    return psycopg2.connect(os.environ.get("DATABASE_URL"), cursor_factory=RealDictCursor)
+    import db
+    return db.conectar()
 
 
 # Tipos de comprobante de compra computados (Facturas + ND + Tique Factura).
@@ -169,7 +170,7 @@ def cf_put_venta(v: CfVentaIn):
         with conn.cursor() as cur:
             cur.execute("""INSERT INTO circuito_f_ventas (anio_ejercicio, mes, ventas_netas)
                            VALUES (%s,%s,%s)
-                           ON CONFLICT (anio_ejercicio, mes)
+                           ON CONFLICT (empresa_id, anio_ejercicio, mes)
                            DO UPDATE SET ventas_netas=EXCLUDED.ventas_netas, actualizado_en=now()""",
                         (v.anio, v.mes, v.ventas_netas))
         conn.commit()
@@ -211,7 +212,7 @@ def cf_put_sueldo(s: CfSueldoIn):
             cur.execute("""INSERT INTO circuito_f_sueldos
                               (anio_ejercicio, mes, sueldos, cargas_sociales, aportes_sindicales)
                            VALUES (%s,%s,%s,%s,%s)
-                           ON CONFLICT (anio_ejercicio, mes)
+                           ON CONFLICT (empresa_id, anio_ejercicio, mes)
                            DO UPDATE SET sueldos=EXCLUDED.sueldos,
                                          cargas_sociales=EXCLUDED.cargas_sociales,
                                          aportes_sindicales=EXCLUDED.aportes_sindicales,

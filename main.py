@@ -5,7 +5,7 @@ from dotenv import load_dotenv
 import pathlib
 import json
 load_dotenv(dotenv_path=pathlib.Path(__file__).parent / ".env")
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 import psycopg2
 from psycopg2.extras import RealDictCursor
@@ -24,6 +24,16 @@ app.add_middleware(ControlAcceso)
 app.include_router(auth_router)
 from admin import router as admin_router
 app.include_router(admin_router)
+
+import multiempresa as _multiempresa
+app.include_router(_multiempresa.router)
+
+@app.on_event("startup")
+def _esquema_multiempresa():
+    try:
+        _multiempresa.preparar()
+    except Exception as e:
+        print("esquema multiempresa:", e)
 
 @app.on_event("startup")
 def _esquema_auth():
@@ -46,6 +56,14 @@ def _esquema_compensaciones():
         conn.commit(); conn.close()
     except Exception as e:
         print("esquema compensaciones:", e)
+
+from fastapi.responses import JSONResponse as _JSONResponse
+import traceback as _traceback
+
+@app.exception_handler(Exception)
+async def _error_inesperado(request, exc):
+    print("error inesperado:", request.method, request.url.path, "".join(_traceback.format_exception(exc))[-1500:])
+    return _JSONResponse({"detail": f"Error inesperado: {type(exc).__name__}: {exc}"[:400]}, status_code=500)
 
 app.add_middleware(
     CORSMiddleware,
@@ -70,8 +88,10 @@ def _esquema_ventas():
 import os
 DB = os.environ.get("DATABASE_URL")
 
+import db as _db
+
 def get_conn():
-    return psycopg2.connect(DB, cursor_factory=RealDictCursor)
+    return _db.conectar()
 
 @app.get("/")
 def root():
@@ -155,7 +175,25 @@ class FondoIn(BaseModel):
     moneda: str
     grupo: str  # "CORRIENTE" (día a día) o "NO_CORRIENTE" (reserva)
     saldo_inicial: float
-    nombre_cuenta_contable: str
+    nombre_cuenta_contable: Optional[str] = None   # (viejo) crear una cuenta nueva con este nombre
+    cuenta_existente: Optional[str] = None         # (nuevo) usar una cuenta de Disponibilidades que ya existe
+
+@app.get("/fondos/cuentas_disponibles")
+def cuentas_para_fondos():
+    """Cuentas de Disponibilidades (comunes) y, si la usa, qué fondo de esta empresa la usa."""
+    conn = get_conn()
+    try:
+        with conn.cursor() as cur:
+            cur.execute("""
+                SELECT p.nombre, p.niv5, p.niv5_desc,
+                       (SELECT f.nombre FROM fondos f WHERE f.cuenta_patrimonial = p.nombre ORDER BY f.id LIMIT 1) AS en_uso
+                FROM plan_de_cuentas p
+                WHERE p.niv1 = 2 AND p.niv2 = 1 AND p.niv3 = 1 AND p.niv4 = 1 AND COALESCE(p.activo, true)
+                ORDER BY p.niv5, p.niv6
+            """)
+            return cur.fetchall()
+    finally:
+        conn.close()
 
 @app.post("/fondos")
 def crear_fondo(f: FondoIn):
@@ -165,28 +203,46 @@ def crear_fondo(f: FondoIn):
             # Efectivo va dentro de "Efectivo Circulante" (niv5=1); cualquier otro tipo (Banco,
             # Billetera, etc.) va dentro de "Cuentas Bancarias y Otras" (niv5=2) — mismos
             # niveles 1-4 ya fijos para toda cuenta de Disponibilidades.
-            niv5 = 1 if f.tipo == "Efectivo" else 2
-            niv5_desc = "Efectivo Circulante" if niv5 == 1 else "Cuentas Bancarias y Otras"
-            cur.execute("""
-                SELECT COALESCE(MAX(niv6), 0) AS maximo FROM plan_de_cuentas
-                WHERE niv1 = 2 AND niv2 = 1 AND niv3 = 1 AND niv4 = 1 AND niv5 = %s
-            """, (niv5,))
-            siguiente_niv6 = cur.fetchone()["maximo"] + 1
-            id_codigo = f"2.1.1.1.{niv5}.{siguiente_niv6}."
-            cur.execute("""
-                INSERT INTO plan_de_cuentas
-                    (niv1, niv1_desc, niv2, niv2_desc, niv3, niv3_desc, niv4, niv4_desc, niv5, niv5_desc, niv6, niv6_desc, nombre, id_codigo, activo)
-                VALUES (2, 'Patrimonial', 1, 'Activo', 1, 'Activos Corrientes', 1, 'Disponibilidades', %s, %s, %s, %s, %s, %s, true)
-            """, (niv5, niv5_desc, siguiente_niv6, f.nombre_cuenta_contable, f.nombre_cuenta_contable, id_codigo))
+            if f.cuenta_existente:
+                # Multi-empresa: el plan es común; el fondo apunta a una cuenta que ya existe
+                cur.execute("""SELECT 1 FROM plan_de_cuentas WHERE nombre = %s
+                               AND niv1 = 2 AND niv2 = 1 AND niv3 = 1 AND niv4 = 1""", (f.cuenta_existente,))
+                if not cur.fetchone():
+                    raise HTTPException(status_code=400, detail="Esa cuenta no está en Disponibilidades.")
+                cur.execute("SELECT nombre FROM fondos WHERE cuenta_patrimonial = %s LIMIT 1", (f.cuenta_existente,))
+                ocupado = cur.fetchone()
+                if ocupado:
+                    raise HTTPException(status_code=400, detail=f"Esa cuenta ya la usa el fondo «{ocupado['nombre']}».")
+                cuenta = f.cuenta_existente
+            else:
+                if not (f.nombre_cuenta_contable or "").strip():
+                    raise HTTPException(status_code=400, detail="Elegí la cuenta contable del fondo.")
+                cuenta = f.nombre_cuenta_contable
+                niv5 = 1 if f.tipo == "Efectivo" else 2
+                niv5_desc = "Efectivo Circulante" if niv5 == 1 else "Cuentas Bancarias y Otras"
+                cur.execute("""
+                    SELECT COALESCE(MAX(niv6), 0) AS maximo FROM plan_de_cuentas
+                    WHERE niv1 = 2 AND niv2 = 1 AND niv3 = 1 AND niv4 = 1 AND niv5 = %s
+                """, (niv5,))
+                siguiente_niv6 = cur.fetchone()["maximo"] + 1
+                id_codigo = f"2.1.1.1.{niv5}.{siguiente_niv6}."
+                cur.execute("""
+                    INSERT INTO plan_de_cuentas
+                        (niv1, niv1_desc, niv2, niv2_desc, niv3, niv3_desc, niv4, niv4_desc, niv5, niv5_desc, niv6, niv6_desc, nombre, id_codigo, activo)
+                    VALUES (2, 'Patrimonial', 1, 'Activo', 1, 'Activos Corrientes', 1, 'Disponibilidades', %s, %s, %s, %s, %s, %s, true)
+                """, (niv5, niv5_desc, siguiente_niv6, cuenta, cuenta, id_codigo))
             # "slot" solo marca que el Fondo está activo/visible (no es una posición fija de
             # columna) y "orden" define en qué lugar aparece — el siguiente disponible.
-            cur.execute("SELECT COALESCE(MAX(slot), 0) AS s, COALESCE(MAX(orden), 0) AS o FROM fondos")
-            fila = cur.fetchone()
-            siguiente_slot, siguiente_orden = fila["s"] + 1, fila["o"] + 1
+            # El "slot" es el código del fondo (1EFVO$, 2BCO$, …): la pantalla de Fondos agrupa por él
+            cur.execute("SELECT 1 FROM fondos WHERE slot = %s", (f.abrev,))
+            if cur.fetchone():
+                raise HTTPException(status_code=400, detail=f"Ya hay un fondo con la abreviatura {f.abrev}.")
+            cur.execute("SELECT COALESCE(MAX(orden), 0) AS o FROM fondos")
+            siguiente_slot, siguiente_orden = f.abrev, cur.fetchone()["o"] + 1
             cur.execute("""
                 INSERT INTO fondos (nombre, abrev, tipo, moneda, grupo, saldo_inicial, es_sistema, cuenta_patrimonial, slot, orden, activo)
                 VALUES (%s, %s, %s, %s, %s, %s, false, %s, %s, %s, true)
-            """, (f.nombre, f.abrev, f.tipo, f.moneda, f.grupo, f.saldo_inicial, f.nombre_cuenta_contable, siguiente_slot, siguiente_orden))
+            """, (f.nombre, f.abrev, f.tipo, f.moneda, f.grupo, f.saldo_inicial, cuenta, siguiente_slot, siguiente_orden))
         conn.commit()
         return {"ok": True}
     finally:
@@ -200,7 +256,7 @@ def get_titulares():
             cur.execute("""
                 SELECT id, nombre, nivel1, nivel2, nivel3, nivel4,
                        COALESCE(tipo_titular, 'PROVEEDOR') tipo_titular,
-                       COALESCE(plazo_pago, 0) plazo_pago,
+                       COALESCE((SELECT te.plazo_pago FROM titulares_empresa te WHERE te.id_titular = titulares.id), 0) plazo_pago,
                        cod1, cod2, cod3, cod4, cod5, cod6, cod7, cod8, cod9, cod10,
                        cod1_id, cod2_id, cod3_id, cod4_id, cod5_id, cod6_id, cod7_id, cod8_id, cod9_id, cod10_id,
                        fondo_def, razon_social, cuit, cond_fiscal,
@@ -260,14 +316,26 @@ def crear_titular(t: TitularIn):
                        cod1, cod2, cod3, cod4, cod5, cod6, cod7, cod8, cod9, cod10,
                        fondo_def, genera_cc, activo, iva_default, cuenta_patrimonial)
                 VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                RETURNING id
             """, (t.nombre, t.nivel1, t.nivel2, t.nivel3, t.nivel4, t.tipo_titular, t.plazo_pago,
                   t.razon_social, t.cuit, t.cond_fiscal,
                   t.cod1, t.cod2, t.cod3, t.cod4, t.cod5, t.cod6, t.cod7, t.cod8, t.cod9, t.cod10,
                   t.fondo_def, t.genera_cc, t.activo, t.iva_default, t.cuenta_patrimonial))
+            nuevo = cur.fetchone()
+            if nuevo:
+                _guardar_plazo(cur, nuevo["id"], t.plazo_pago)
         conn.commit()
         return {"ok": True}
     finally:
         conn.close()
+
+def _guardar_plazo(cur, id_titular, plazo):
+    """El plazo de pago es de cada empresa con ese titular (tabla titulares_empresa)."""
+    if plazo is None:
+        return
+    cur.execute("""INSERT INTO titulares_empresa (id_titular, plazo_pago) VALUES (%s, %s)
+                   ON CONFLICT (empresa_id, id_titular) DO UPDATE SET plazo_pago = EXCLUDED.plazo_pago""",
+                (str(id_titular), int(plazo or 0)))
 
 @app.put("/titulares/{id}")
 def actualizar_titular(id: str, t: TitularIn):
@@ -296,6 +364,7 @@ def actualizar_titular(id: str, t: TitularIn):
                   t.cod1, t.cod2, t.cod3, t.cod4, t.cod5,
                   t.cod6, t.cod7, t.cod8, t.cod9, t.cod10,
                   t.fondo_def, t.genera_cc, t.activo, t.iva_default, t.cuenta_patrimonial, id))
+            _guardar_plazo(cur, id, t.plazo_pago)
         conn.commit()
         return {"ok": True}
     finally:
@@ -1133,13 +1202,9 @@ def _crear_comprobante(cur, c: ComprobanteIn):
                 r = cur.fetchone()
                 id_fondo = r["id"] if r else None
         else:
-            cur.execute("SELECT f.id FROM titulares t JOIN fondos f ON f.nombre = t.fondo_def WHERE t.id = %s", (str(c.id_titular),))
-            r = cur.fetchone()
-            id_fondo = r["id"] if r else None
-            # Si el Titular tampoco tiene un Fondo propio configurado, se presume el
-            # default general de facturas formales (Configuración) — toda factura
-            # formal se asume pagada por Banco salvo que se indique lo contrario, y
-            # cuál Banco puntual queda a elección del usuario en Configuración.
+            # Factura formal: se presume pagada por medios electrónicos, con el fondo
+            # por defecto para facturas de la Configuración de la empresa (banco o MP).
+            id_fondo = None
             if not id_fondo:
                 cur.execute("SELECT valor FROM configuracion WHERE clave = 'fondo_default_facturas'")
                 cfg = cur.fetchone()
@@ -1155,7 +1220,7 @@ def _crear_comprobante(cur, c: ComprobanteIn):
         return {"ok": False, "sin_fondo": True}
     plazo = None
     if not c.fecha_vencimiento:
-        cur.execute("SELECT plazo_pago FROM titulares WHERE id = %s", (str(c.id_titular),))
+        cur.execute("SELECT plazo_pago FROM titulares_empresa WHERE id_titular = %s", (str(c.id_titular),))
         row = cur.fetchone()
         if row and row["plazo_pago"] and row["plazo_pago"] > 0:
             plazo = row["plazo_pago"]
@@ -2066,7 +2131,7 @@ def actualizar_operacion(id: int, o: OperacionUpdateIn):
             if o.fecha_vencimiento:
                 fecha_vto = date.fromisoformat(o.fecha_vencimiento)
             else:
-                cur.execute("SELECT plazo_pago FROM titulares WHERE id = (SELECT id_titular FROM operaciones WHERE id = %s)", (id,))
+                cur.execute("SELECT plazo_pago FROM titulares_empresa WHERE id_titular = (SELECT id_titular FROM operaciones WHERE id = %s)", (id,))
                 t_row = cur.fetchone()
                 plazo = t_row["plazo_pago"] if t_row and t_row["plazo_pago"] else 0
                 fecha_vto = fecha + timedelta(days=plazo if plazo > 0 else 30)
@@ -2218,7 +2283,7 @@ async def analizar_facturas(archivos: list[UploadFile] = File(...)):
         with conn.cursor() as cur:
             cur.execute("""
                 SELECT id, regexp_replace(COALESCE(cuit,''), '\\D', '', 'g') AS cuit_norm,
-                       nombre, razon_social, plazo_pago, fondo_def
+                       nombre, razon_social, COALESCE((SELECT te.plazo_pago FROM titulares_empresa te WHERE te.id_titular = titulares.id), 0) AS plazo_pago
                 FROM titulares
             """)
             titulares = cur.fetchall()
@@ -2318,6 +2383,7 @@ def crear_titular_factura(t: TitularNuevoIn):
             """, (t.nombre, t.razon_social or t.nombre, _solo_digitos(t.cuit),
                   t.nivel1, t.tipo_titular, t.plazo_pago))
             nuevo_id = cur.fetchone()["id"]
+            _guardar_plazo(cur, nuevo_id, t.plazo_pago)
         conn.commit()
         return {"ok": True, "id": nuevo_id, "nombre": t.nombre, "plazo_pago": t.plazo_pago}
     finally:
@@ -2351,10 +2417,17 @@ def vincular_titular_factura(id: str, v: VincularTitularIn):
                     RETURNING id, nombre, plazo_pago
                 """, (_solo_digitos(v.cuit), v.razon_social, id))
             row = cur.fetchone()
+            plazo = None
+            if row:
+                if v.plazo_pago is not None:
+                    _guardar_plazo(cur, row["id"], v.plazo_pago)
+                cur.execute("SELECT plazo_pago FROM titulares_empresa WHERE id_titular = %s", (str(row["id"]),))
+                p = cur.fetchone()
+                plazo = p["plazo_pago"] if p else 0
         conn.commit()
         if not row:
             return {"ok": False, "error": "Titular no encontrado"}
-        return {"ok": True, "id": row["id"], "nombre": row["nombre"], "plazo_pago": row["plazo_pago"]}
+        return {"ok": True, "id": row["id"], "nombre": row["nombre"], "plazo_pago": plazo}
     finally:
         conn.close()
 
@@ -3779,7 +3852,7 @@ def guardar_factura(c: FacturaGuardarIn):
             id_operacion = cur.fetchone()["id"]
             plazo = None
             if not c.fecha_vencimiento:
-                cur.execute("SELECT plazo_pago FROM titulares WHERE id = %s", (id_titular,))
+                cur.execute("SELECT plazo_pago FROM titulares_empresa WHERE id_titular = %s", (id_titular,))
                 row = cur.fetchone()
                 if row and row["plazo_pago"] and row["plazo_pago"] > 0:
                     plazo = row["plazo_pago"]
@@ -3788,10 +3861,11 @@ def guardar_factura(c: FacturaGuardarIn):
                 fecha_vto = date.fromisoformat(c.fecha_vencimiento) if c.fecha_vencimiento else fecha + timedelta(days=plazo)
                 id_fondo = c.id_fondo
                 if not id_fondo:
-                    cur.execute("SELECT f.id FROM titulares t JOIN fondos f ON f.nombre = t.fondo_def WHERE t.id = %s", (id_titular,))
+                    # Formal: el fondo por defecto para facturas de la Configuración de la empresa
+                    cur.execute("SELECT valor FROM configuracion WHERE clave = 'fondo_default_facturas'")
                     r = cur.fetchone()
-                    if r:
-                        id_fondo = r["id"]
+                    if r and r["valor"]:
+                        id_fondo = int(r["valor"])
                 if id_fondo:
                     cur.execute("""
                         INSERT INTO cashflow (mes, fecha, id_titular, detalle, importe, id_fondo, id_operacion, confirmado)
@@ -3806,7 +3880,7 @@ def guardar_factura(c: FacturaGuardarIn):
                     cur.execute("""
                         INSERT INTO imputacion_producto (patron_producto, id_titular, cod_cuenta)
                         VALUES (%s, %s, %s)
-                        ON CONFLICT (lower(patron_producto), COALESCE(id_titular, ''))
+                        ON CONFLICT (empresa_id, lower(patron_producto), COALESCE(id_titular, ''))
                         DO UPDATE SET cod_cuenta = EXCLUDED.cod_cuenta, creado_en = now()
                     """, (it.producto, id_titular, it.cod_cuenta))
         conn.commit()
@@ -5110,16 +5184,31 @@ def get_configuracion():
     finally:
         conn.close()
 
+# Configuración que decide solo el estudio (p. ej. al tomar un cliente con un
+# pasado que no tenemos, el primer corte patrimonial)
+SOLO_ESTUDIO = {"convenio_principal", "tenedores_establecimiento", "caba", "obra_social_convenio",
+                "obra_social_codigo_afip", "fecha_inicio_sistema"}
+# Datos de la empresa que también viven en su ficha (empresas): se mantienen iguales
+A_FICHA = {"nombre_fantasia": "nombre", "razon_social": "razon_social", "cuit_empresa": "cuit",
+           "condicion_iva": "condicion_iva"}
+
 @app.put("/configuracion/{clave}")
-def actualizar_configuracion(clave: str, body: dict):
+def actualizar_configuracion(clave: str, body: dict, request: Request):
+    u = getattr(request.state, "usuario", None)
+    if clave in SOLO_ESTUDIO and u and u.get("rol") != "ESTUDIO":
+        raise HTTPException(status_code=403, detail="Ese dato lo define el estudio.")
     conn = get_conn()
     try:
         with conn.cursor() as cur:
             cur.execute("""
                 INSERT INTO configuracion (clave, valor, descripcion)
                 VALUES (%s, %s, %s)
-                ON CONFLICT (clave) DO UPDATE SET valor = EXCLUDED.valor
+                ON CONFLICT (empresa_id, clave) DO UPDATE SET valor = EXCLUDED.valor
             """, (clave, body.get("valor"), body.get("descripcion")))
+            empresa = getattr(request.state, "empresa", None)
+            valor = (body.get("valor") or "").strip()
+            if clave in A_FICHA and empresa and (valor or clave != "nombre_fantasia"):
+                cur.execute(f"UPDATE empresas SET {A_FICHA[clave]} = %s WHERE id = %s", (valor or None, empresa))
         conn.commit()
         return {"ok": True}
     finally:
