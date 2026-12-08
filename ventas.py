@@ -650,6 +650,102 @@ def resumen_mensual(anio: int):
         conn.close()
 
 
+# Columnas del "Resumen Mensual" del subdiario de Google, en el mismo orden
+MEDIOS = ("visa_c", "visa_d", "master", "maestro", "amex", "otras_tarjetas", "mp", "rappi", "glovo",
+          "bigbox", "ecom", "transferencias", "cheques", "otros_medios")
+
+
+@router.get("/ventas/resumen_anual")
+def resumen_anual(anio: int):
+    """Un renglón por mes (y el total del año) con todo lo que cargaron las cajas, como la hoja
+    "Resumen Mensual" del subdiario. Solo turnos cerrados (contabilizados)."""
+    conn = _conn()
+    try:
+        with conn.cursor() as cur:
+            cfg = _config(cur)
+            cur.execute("""SELECT * FROM turnos_caja WHERE estado = 'CONTABILIZADO'
+                           AND EXTRACT(YEAR FROM fecha) = %s ORDER BY fecha, caja""", (anio,))
+            turnos = cur.fetchall()
+            cur.execute("""SELECT a.* FROM turnos_caja_anexos a JOIN turnos_caja t ON t.id = a.id_turno
+                           WHERE t.estado = 'CONTABILIZADO' AND EXTRACT(YEAR FROM t.fecha) = %s""", (anio,))
+            anexos = {}
+            for a in cur.fetchall():
+                anexos.setdefault(a["id_turno"], []).append(a)
+    finally:
+        conn.close()
+
+    fe = float(cfg.get("maf") or 0.05)
+    margen = float(cfg.get("margen_fiscal") or 0.05)
+    vacio = lambda: {k: 0.0 for k in ("fact_b", "fact_a", "nc", "anulaciones", "informal", "invit", "errores", "pax",
+                                       *MEDIOS, "rinde", "gastos", "usd_cant", "usd_pesos", "deudores", "senas", "turnos")}
+    meses = {m: vacio() for m in range(1, 13)}
+    for t in turnos:
+        m = meses[t["fecha"].month]
+        ax = anexos.get(t["id"], [])
+        for k in ("fact_b", "fact_a", "nc", "anulaciones", "informal", *MEDIOS):
+            m[k] += float(t.get(k) or 0)
+        m["pax"] += float(t.get("pax") or 0)
+        m["rinde"] += float(t.get("efectivo_pesos") or 0)
+        m["usd_cant"] += float(t.get("usd_cantidad") or 0)
+        m["usd_pesos"] += float(t.get("usd_cantidad") or 0) * float(t.get("usd_cotizacion") or 0)
+        m["turnos"] += 1
+        for a in ax:
+            imp = float(a.get("importe") or 0)
+            if a["tipo"] == "INVITACION":
+                if a.get("importe_original") is not None and a.get("porcentaje") is not None:
+                    m["invit"] -= float(a["importe_original"]) * float(a["porcentaje"])
+                else:
+                    m["invit"] -= abs(imp)
+            elif a["tipo"] == "ERROR":
+                m["errores"] += imp
+            elif a["tipo"] in ("GASTO", "PROPINAS_PAGADAS"):
+                m["gastos"] += imp                     # negativo = salida de caja
+            elif a["tipo"] == "DEUDOR":
+                m["deudores"] += imp
+            elif a["tipo"] == "SENA_APLICADA":
+                m["senas"] += abs(imp)
+            elif a["tipo"] == "SENA_COBRADA":
+                m["senas"] -= abs(imp)
+
+    def fila(nombre, m):
+        operF = m["fact_b"] + m["fact_a"] + m["nc"] + m["anulaciones"]
+        brut = operF + m["informal"]
+        a_rendir = brut + m["invit"] + m["errores"]
+        total_me = sum(m[k] for k in MEDIOS)
+        ing_ef = m["rinde"] - m["gastos"]
+        total_ef = ing_ef + m["usd_pesos"]
+        rendido = total_me + total_ef + m["deudores"] + m["senas"]
+        me = total_me / brut if brut else 0
+        fmn = min(1, me + fe)
+        fa = operF / brut if brut else 0
+        if not brut:
+            control = ""
+        elif fa < fmn:
+            control = "AVISAR a ADM" if fmn - fa > margen else "Fisc. Insuf."
+        elif fa - fmn > margen:
+            control = "Fisc. Exe."
+        else:
+            control = "Fiscal OK"
+        return {"mes": nombre, "me": me, "fe": fe, "fmn": fmn, "fa": fa, "control": control,
+                "fact_b": m["fact_b"], "fact_a": m["fact_a"], "nc": m["nc"], "anulaciones": m["anulaciones"],
+                "oper_f": operF, "oper_i": m["informal"], "op_brut": brut, "invit": m["invit"], "errores": m["errores"],
+                "pax": m["pax"], "per_pax": a_rendir / m["pax"] if m["pax"] else 0, "a_rendir": a_rendir,
+                **{k: m[k] for k in MEDIOS}, "total_me": total_me, "rinde": m["rinde"], "gastos": m["gastos"],
+                "ing_ef": ing_ef, "cot_prom": m["usd_pesos"] / m["usd_cant"] if m["usd_cant"] else 0,
+                "usd_cant": m["usd_cant"], "usd_pesos": m["usd_pesos"], "total_ef": total_ef,
+                "deudores": m["deudores"], "senas": m["senas"], "rendido": rendido, "dif": rendido - a_rendir,
+                "turnos": m["turnos"]}
+
+    nombres = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto",
+               "septiembre", "octubre", "noviembre", "diciembre"]
+    filas = [fila(nombres[i - 1], meses[i]) for i in range(1, 13)]
+    total = vacio()
+    for m in meses.values():
+        for k in total:
+            total[k] += m[k]
+    return {"anio": anio, "meses": filas, "total": fila("TOTAL AÑO", total)}
+
+
 @router.get("/ventas/nombres")
 def nombres_frecuentes():
     """Listas para autocompletar en la pantalla: adicionistas, deudores e invitados usados antes."""
