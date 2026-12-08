@@ -682,6 +682,16 @@ entró al CBC ("Ingre. x Vtas.") tiene que coincidir con el rendido en efectivo 
   los fondos activos (hoy solo los de 10 códigos fijos).
 - Comparar empresas entre sí (balance comparativo): consulta especial que mire varias empresas.
 
+## Pendientes de ventas (8-12-2026)
+- Subdiarios de Google: corregir la fórmula del INA (que se calcule sobre la operación después de
+  invitaciones y errores de mesa, sin los errores de cobro). Primero en el MODELO, Emi lo revisa, y
+  después igual en Tavlon, La Bicha, CHUI, Obrador, Macarons y Bien de Bien.
+- Subdiarios de Google: separar los errores en "mesa" y "cobro", igual que el CBC.
+- Conciliación de tarjetas: la propina cobrada tiene que cancelar "Propinas Cobradas Pend." cuando
+  el banco la liquida (Payway / Getnet la muestran aparte de las operaciones).
+- IIBB: el CBC no lo registra todavía (Google: 3% del facturado neto de IVA). Definir si va en el
+  asiento de cada turno o en un asiento mensual.
+
 ## Criterio de diseño: guardado explícito, no automático
 Ningún campo editable debería guardar solo al perder el foco (`onBlur`) — regla: **solo Enter
 guarda**; perder el foco sin Enter **cancela** (no guarda nada).
