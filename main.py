@@ -140,8 +140,12 @@ def get_fondos_admin():
     conn = get_conn()
     try:
         with conn.cursor() as cur:
-            cur.execute("SELECT id, nombre, abrev, tipo, moneda, saldo_inicial, activo, es_sistema, cuenta_patrimonial FROM fondos ORDER BY id")
-            return cur.fetchall()
+            import multiempresa
+            cur.execute("""SELECT f.id, f.nombre, f.abrev, f.tipo, f.moneda, f.saldo_inicial, f.activo, f.es_sistema,
+                                  f.cuenta_patrimonial, f.grupo, p.clase_fondo
+                           FROM fondos f LEFT JOIN plan_de_cuentas p ON p.nombre = f.cuenta_patrimonial
+                           ORDER BY f.orden, f.id""")
+            return [{**r, "clase": multiempresa.CLASES.get(r["clase_fondo"], ("Sin clase",))[0]} for r in cur.fetchall()]
     finally:
         conn.close()
 
@@ -184,14 +188,17 @@ def cuentas_para_fondos():
     conn = get_conn()
     try:
         with conn.cursor() as cur:
+            import multiempresa
             cur.execute("""
-                SELECT p.nombre, p.niv5, p.niv5_desc,
+                SELECT p.nombre, p.clase_fondo,
                        (SELECT f.nombre FROM fondos f WHERE f.cuenta_patrimonial = p.nombre ORDER BY f.id LIMIT 1) AS en_uso
                 FROM plan_de_cuentas p
-                WHERE p.niv1 = 2 AND p.niv2 = 1 AND p.niv3 = 1 AND p.niv4 = 1 AND COALESCE(p.activo, true)
-                ORDER BY p.niv5, p.niv6
+                WHERE p.clase_fondo IS NOT NULL AND COALESCE(p.activo, true)
+                ORDER BY p.niv1, p.niv2, p.niv3, p.niv4, p.niv5, p.niv6
             """)
-            return cur.fetchall()
+            orden = list(multiempresa.CLASES)
+            filas = sorted(cur.fetchall(), key=lambda r: orden.index(r["clase_fondo"]) if r["clase_fondo"] in orden else 99)
+            return [{**r, "clase": multiempresa.CLASES.get(r["clase_fondo"], (r["clase_fondo"],))[0]} for r in filas]
     finally:
         conn.close()
 
@@ -205,10 +212,13 @@ def crear_fondo(f: FondoIn):
             # niveles 1-4 ya fijos para toda cuenta de Disponibilidades.
             if f.cuenta_existente:
                 # Multi-empresa: el plan es común; el fondo apunta a una cuenta que ya existe
-                cur.execute("""SELECT 1 FROM plan_de_cuentas WHERE nombre = %s
-                               AND niv1 = 2 AND niv2 = 1 AND niv3 = 1 AND niv4 = 1""", (f.cuenta_existente,))
-                if not cur.fetchone():
-                    raise HTTPException(status_code=400, detail="Esa cuenta no está en Disponibilidades.")
+                # y hereda de su clase el tipo, la moneda y si es corriente o no
+                import multiempresa
+                cur.execute("SELECT clase_fondo FROM plan_de_cuentas WHERE nombre = %s", (f.cuenta_existente,))
+                fila = cur.fetchone()
+                if not fila or fila["clase_fondo"] not in multiempresa.CLASES:
+                    raise HTTPException(status_code=400, detail="Esa cuenta no es de fondos.")
+                _, f.tipo, f.moneda, f.grupo = multiempresa.CLASES[fila["clase_fondo"]]
                 cur.execute("SELECT nombre FROM fondos WHERE cuenta_patrimonial = %s LIMIT 1", (f.cuenta_existente,))
                 ocupado = cur.fetchone()
                 if ocupado:

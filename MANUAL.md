@@ -3,6 +3,33 @@
 
 ---
 
+## Principios de diseño (7-12-2026)
+El CBC se diseña para que dure aunque cambien las personas, los puestos y las herramientas. Antes de
+pensar pantallas o procesos, la pregunta de fondo no es quién hace cada tarea hoy, sino **qué hecho
+ocurre, de dónde puede venir el dato y qué parte todavía necesita una mirada humana**.
+
+1. **Los hechos van separados de quién los hace.** Un comprobante existe, una deuda se genera, un pago
+   ocurre. Cada hecho admite varios orígenes intercambiables: ARCA, una foto, carga manual o Circuito F
+   para un comprobante; caja, banco o cheque para un pago. Cambiar el origen no rompe nada.
+2. **Capacidades, no puestos.** Lo que cada persona puede hacer se define **por persona y por empresa**
+   (ver "Empresas, usuarios y accesos"). "Cajero", "Administración" o "Socio" son plantillas de esa
+   lista; con el tiempo se podrán afinar (pagar desde un fondo hasta un tope, requerir aprobación) sin
+   programar.
+3. **El sistema relaciona.** Unir un pago con su comprobante, aplicar las reglas fiscales y detectar lo
+   que no cierra es trabajo del CBC. Las personas intervienen en las excepciones, y cada vez en menos.
+4. **No construir lo que envejece.** Antes de diseñar una pantalla de carga, preguntar si el dato ya
+   existe en otro lado (ARCA, el banco, el sistema de facturación del local) y se puede traer. Lo
+   primero es *registrar*; *cargar a mano* es el último recurso.
+
+**Ejemplo: un comprobante que aparece en la caja.** La primera pregunta no es quién paga sino quién
+puede *registrar* que el comprobante existe.
+- **Registrar:** quien tenga la capacidad lo registra con una foto y el CBC la lee con IA; si ya está en ARCA, se trae de ahí.
+- **Pagar:** solo si ese usuario tiene habilitado el medio (efectivo de la caja, banco) y, si hace falta, la aprobación de quien corresponda.
+- **Relacionar:** el CBC une pago y comprobante en la cuenta corriente y aplica las reglas fiscales: lo Informal, solo en efectivo; lo Formal pagado en efectivo, al registro de Formales en Efectivo.
+- **Revisar:** una persona interviene solo si el CUIT es desconocido, el importe no coincide o la foto no se lee.
+
+---
+
 # PARTE 1 — GUÍA FUNCIONAL (paso a paso, qué hace cada cosa)
 
 ## Recorrido general del sistema
@@ -244,6 +271,61 @@ para arrancar chica e ir creciendo. Por ahora tiene:
 
 ---
 
+## EMPRESAS, USUARIOS Y ACCESOS — nuevo, 7-12-2026
+El CBC trabaja con **varias empresas** (los clientes del estudio) en una misma base. Tavlon es la
+empresa 1.
+
+**Qué es común y qué es de cada empresa**
+- **Común al estudio:** el plan de cuentas, los titulares (proveedores y clientes), los tipos de
+  comprobante, los conceptos de movimiento y lo de convenios (categorías, escala, conceptos de
+  liquidación). Así las empresas se pueden comparar línea por línea.
+- **De cada empresa:** todo lo demás — asientos, tesorería, fondos, operaciones, turnos de venta,
+  empleados y liquidaciones, configuración, y el **plazo de pago** con cada titular.
+
+**Fondos y cuentas.** El fondo lleva el nombre real ("Santander $", "Galicia $"); la cuenta contable
+es común y genérica: Efectivo en Pesos, Cta. Cte. Bancaria 1, 2 y 3, Saldo en Mercado Pago, Fondo de
+Inversión 1, Valores a Depositar… Al dar de alta un fondo **se elige** una de esas cuentas (las que ya
+usa otro fondo de la empresa aparecen en gris); ya no se crea una cuenta nueva. Así el banco de
+Tavlon y el de otra empresa caen los dos en "Cta. Cte. Bancaria 1" y los balances se comparan.
+
+**Pago proyectado de una factura.** Fecha: la de vencimiento; si no hay, fecha + plazo de pago de la
+empresa con ese titular; si tampoco, 30 días (marcado "sin plazo"). Fondo: el elegido al cargar; si
+no, Formal → el fondo por defecto para facturas de la Configuración de la empresa (banco o MP);
+Informal → efectivo. (Ya no existe el "fondo por defecto" del titular ni el fondo asociado a una
+cuenta del plan.)
+
+**Personas y roles.** Cada persona tiene un usuario y **accesos**: una línea por empresa con su rol ahí.
+- **Estudio:** entra a todas las empresas y hace todo; administra usuarios; enciende/apaga el control de acceso.
+- **Administración:** opera su empresa; puede dar de alta y editar **cajeras** de sus empresas (a los
+  administrativos y socios los da de alta el estudio).
+- **Cajero:** solo Ventas, y carga a su nombre.
+- **Socio:** solo lectura (por ahora ve todo; más adelante, parte diario y resultados).
+
+**Elegir empresa.** Al ingresar, si la persona tiene más de una empresa, elige con cuál trabajar; si
+tiene una sola, entra directo. Arriba a la derecha queda siempre el nombre de la empresa; con varias,
+un clic permite cambiar (la página se recarga y vuelve a Inicio). En Inicio el nombre aparece arriba
+de "Salir".
+
+**Configuración.** Arriba, solo para el estudio, la franja "Empresas del estudio" (cambiar de empresa
+y "+ Nueva empresa", que arranca vacía). La sección "1. Datos de la empresa" es la ficha: el nombre
+de fantasía es el que se ve arriba. **El convenio y el corte patrimonial los define solo el estudio**
+(p. ej. al tomar un cliente con un pasado que no tenemos). Los saludos usan el nombre de quien entró.
+
+## VENTAS — cierre de turno (resumen)
+- Cada turno (fecha + caja) se carga en borrador y se **cierra**: al cerrar genera su asiento.
+- **Rendición:** lo rendido = medios electrónicos + efectivo en pesos + dólares en pesos + gastos
+  pagados de la caja + propinas pagadas + deudores + señas netas. Se compara con las operaciones a
+  rendir; la diferencia (sobrante o faltante) se avisa en rojo.
+- **Propinas pagadas al personal en efectivo** se cargan como anexo (Debe Propinas Cobradas Pend. de
+  Distribución / Haber efectivo).
+- **Contador de billetes** (20.000 a 10) y "Monedas" como importe.
+- Al cerrar con diferencias (de rendición o fiscal) el sistema pregunta "¿Querés cerrar el turno así
+  de todos modos?"; sí → se cierra.
+- **Reabrir** un turno: solo administración o el estudio; anula su asiento.
+- La cajera solo ve Ventas y el turno queda a su nombre.
+- Los fondos que usa Ventas (efectivo, dólares, MP, banco, cheques) se eligen en la Configuración de
+  Ventas de cada empresa; una empresa nueva arranca sin ellos y el sistema avisa al cerrar.
+
 # PARTE 2 — REFERENCIA TÉCNICA (arquitectura, para Claude y para ir aprendiendo)
 
 ## Arquitectura
@@ -436,6 +518,42 @@ validación al backend.
 
 ---
 
+## Multi-empresa por dentro (7-12-2026)
+- **Una base, una columna `empresa_id`** en cada tabla de empresa (lista en `multiempresa.py`,
+  `DE_EMPRESA`). Las tablas comunes no la tienen. `titulares_empresa` guarda lo que es de cada
+  empresa con un titular común (hoy, el plazo de pago).
+- **El candado (Row Level Security de Postgres).** Cada consulta que llega de una pantalla corre con
+  el rol `cbc_app` (sin permiso para saltarse el candado) y con `app.empresa` = la empresa elegida
+  (`db.py`). Postgres solo muestra y solo deja guardar filas de esa empresa; si no hay empresa, no
+  se ve nada (falla cerrado). El valor por defecto de `empresa_id` es la empresa de la conexión, así
+  que los INSERT no tienen que acordarse.
+- **Conexión directa a Neon** (sin "-pooler"): el pooler comparte conexiones entre clientes y el
+  "esta conexión es de la empresa X" podría quedarle a otro. `db.py` lo arma solo a partir de
+  `DATABASE_URL`.
+- Al arrancar (`multiempresa.preparar()`, con el rol dueño) se crean/ajustan: `empresas`, el rol, las
+  columnas, el candado y los "no repetir" por empresa (configuración, turnos por fecha+caja,
+  ventas_config, etc.). Se puede correr muchas veces.
+- **Quién y en qué empresa:** el middleware de `auth.py` lee el token y el encabezado `X-Empresa`
+  (lo pone la pantalla en cada llamada, `sesion.js`), valida el acceso (tabla `accesos`) y deja el rol
+  de esa empresa. Estudio: cualquier empresa. Socio: solo GET.
+- Todo lo que es "no repetir" con `ON CONFLICT` lleva `empresa_id` adelante.
+- **Herramientas del estudio** (`admin.py`, solo rol Estudio): `/admin/esquema` (tablas, columnas,
+  candado), `/admin/foto` (por tabla: filas, sumas y una huella del contenido, para comparar antes y
+  después de un cambio de estructura), `/admin/buscar` y `/admin/renombrar` (cambiar un nombre de
+  cuenta o fondo en todas las tablas donde está escrito, en una sola operación), `/admin/disparadores`.
+- Un error inesperado del servidor ahora responde con su detalle (antes cortaba la conexión y la
+  pantalla solo veía "Failed to fetch").
+
+## Entorno de prueba
+- Neon: rama **prueba** (copia de production). Render: servicio **cbcapi-prueba**
+  (https://cbcapi-prueba.onrender.com). Vercel: la vista previa de la rama `prueba` de `cbcfront`
+  (franja roja "ENTORNO DE PRUEBA"; hay que tener sesión en Vercel para verla).
+- Git: rama `prueba` en los dos repos. Se trabaja ahí, se prueba, y se pasa al real con un pull
+  request `prueba → main` que confirma Emi en GitHub.
+- Antes de un cambio de estructura en el real: rama de respaldo en Neon (hay una:
+  **respaldo-antes-multiempresa**, 7-12-2026) y `/admin/foto` antes y después.
+- Claves: cada rama de Neon tiene las suyas; nunca se pegan en el chat ni en capturas.
+
 # PARTE 2.5 — CÓMO ARMA EMI EL BALANCE HOY (CBC viejo en Excel) — base para el CBC nuevo
 Relevado el 3/4-12-2026 sobre los archivos reales de Entre Vías S.A. (Tavlon), CUIT 30-71799819-3:
 `CBC_2S_2026_Tavlon1.xlsm` (CBC viejo, en uso) y `11_2026_Entrevias_Balance_.xlsm` (balance a oct-2026).
@@ -500,6 +618,13 @@ entró al CBC ("Ingre. x Vtas.") tiene que coincidir con el rendido en efectivo 
   acuerdo con la dirección; decidir antes de cargar un segundo cliente real.
 
 # PARTE 3 — PENDIENTES (lista viva, actualizar seguido)
+
+## Pendientes multi-empresa (7-12-2026)
+- Socio: que no le aparezcan los botones de cargar; que los errores muestren el motivo del servidor
+  ("Tu usuario es de solo lectura") en vez de "Error al guardar" (cambio de pantalla → maqueta).
+- Alta de fondos: pasarla de Admin a la pantalla Fondos del menú, y que esa pantalla muestre todos
+  los fondos activos (hoy solo los de 10 códigos fijos).
+- Comparar empresas entre sí (balance comparativo): consulta especial que mire varias empresas.
 
 ## Criterio de diseño: guardado explícito, no automático
 Ningún campo editable debería guardar solo al perder el foco (`onBlur`) — regla: **solo Enter

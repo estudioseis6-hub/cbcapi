@@ -47,6 +47,32 @@ UNICOS = [
 ]
 
 
+# Clases de fondos: comunes a todas las empresas, para que el patrimonial se compare
+# ("total efectivo", "total bancos"...). La clase vive en la CUENTA; el fondo la hereda,
+# y también su tipo, su moneda y si es corriente o no.
+#   clave: (nombre, tipo del fondo, moneda, grupo)
+CLASES = {
+    "EFECTIVO_PESOS": ("Efectivo en pesos", "Efectivo", "ARS", "CORRIENTE"),
+    "EFECTIVO_USD":   ("Efectivo en dólares", "Efectivo", "USD", "CORRIENTE"),
+    "BANCOS":         ("Bancos", "Banco", "ARS", "CORRIENTE"),
+    "BILLETERAS":     ("Billeteras virtuales", "Billetera Digital", "ARS", "CORRIENTE"),
+    "INVERSIONES":    ("Inversiones", "Inversión", "ARS", "CORRIENTE"),
+    "VALORES":        ("Valores a depositar", "Cheques", "ARS", "CORRIENTE"),
+    "RESERVAS_PESOS": ("Reservas en pesos (no corriente)", "Efectivo", "ARS", "NO_CORRIENTE"),
+    "RESERVAS_USD":   ("Reservas en dólares (no corriente)", "Efectivo", "USD", "NO_CORRIENTE"),
+}
+CUENTAS_POR_CLASE = {
+    "EFECTIVO_PESOS": ("Efectivo en Pesos", "Efectivo Reservado p/Cambio", "Efectivo Fondo Local"),
+    "EFECTIVO_USD":   ("Efectivo en Dolares",),
+    "BANCOS":         ("Cta. Cte. Bancaria 1", "Cta. Cte. Bancaria 2", "Cta. Cte. Bancaria 3"),
+    "BILLETERAS":     ("Saldo en Mercado Pago",),
+    "INVERSIONES":    ("Fondo de Inversión 1",),
+    "VALORES":        ("Valores a Depositar",),
+    "RESERVAS_PESOS": ("Reservas en Pesos — Fondo Reservado",),
+    "RESERVAS_USD":   ("Reservas en Dólares — Fondo Reservado",),
+}
+
+
 def preparar():
     conn = db.conectar()          # al arrancar: rol dueño, sin candado
     try:
@@ -97,6 +123,12 @@ def preparar():
                     (niv1, niv1_desc, niv2, niv2_desc, niv3, niv3_desc, niv4, niv4_desc, niv5, niv5_desc, niv6, niv6_desc, nombre, id_codigo, activo)
                     VALUES (2, 'Patrimonial', 1, 'Activo', 1, 'Activos Corrientes', 1, 'Disponibilidades', 2,
                             'Cuentas Bancarias y Otras', %s, %s, %s, %s, true)""", (n, nombre, nombre, f"2.1.1.1.2.{n}."))
+
+            # ---- clase de cada cuenta de fondos (común): la base para comparar empresas
+            cur.execute("ALTER TABLE plan_de_cuentas ADD COLUMN IF NOT EXISTS clase_fondo text")
+            for clase, nombres in CUENTAS_POR_CLASE.items():
+                cur.execute("UPDATE plan_de_cuentas SET clase_fondo = %s WHERE clase_fondo IS NULL AND nombre = ANY(%s)",
+                            (clase, list(nombres)))
 
             # ---- datos de cada empresa con un titular (común): por ahora, el plazo de pago
             cur.execute("SELECT to_regclass('public.titulares_empresa') AS r")
