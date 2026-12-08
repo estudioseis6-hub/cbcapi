@@ -24,6 +24,8 @@ app.add_middleware(ControlAcceso)
 app.include_router(auth_router)
 from admin import router as admin_router
 app.include_router(admin_router)
+from parte import router as parte_router
+app.include_router(parte_router)
 
 import multiempresa as _multiempresa
 app.include_router(_multiempresa.router)
