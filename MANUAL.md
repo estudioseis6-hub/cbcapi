@@ -3,6 +3,41 @@
 
 ---
 
+## Las tres preguntas (lo esencial, antes que todo)
+Para Emi la contabilidad se traduce en responder **tres preguntas**, en este orden. Todo lo que el CBC
+muestre a socios y a quien decide parte de acá; lo demás (costos, sueldos, días y turnos, caja,
+fiscal, comparativo sectorial) es un segundo nivel.
+
+1. **¿Cómo nos fue?** El cuadro de resultados.
+2. **¿Dónde está lo que ganamos, o cómo financiamos lo que perdimos?** Los efectos patrimoniales del
+   resultado (la ecuación contable). Ejemplo: los 100 que ganamos no están en el cajón; puede que se
+   vean como una baja de los pasivos frente al patrimonio anterior.
+3. **¿Cuánto podemos distribuir?** Sale de cómo quedó armado el patrimonio: activo corriente contra
+   pasivo corriente, es decir, los fondos de libre disponibilidad.
+
+## Quiénes usan el CBC y cómo entran (8-12-2026)
+| Actor | Qué hace | Dónde |
+|---|---|---|
+| Estudio | ve y edita todo, de todas las empresas | pantalla grande |
+| Registra ventas (cajero) | carga el turno | lo que tenga en la caja |
+| Usuario (administración) | carga todas las registraciones | pantalla grande |
+| Socio | mira la marcha del negocio | teléfono |
+| Decisor ("CEO") | usa la información procesada para decidir | pantalla grande, con alertas al teléfono |
+
+- **El dispositivo lo define el uso, no la persona.** Teléfono = la puerta rápida (parte diario,
+  alertas, el resultado del mes en una línea). Pantalla grande = el análisis (comparativos de 12
+  meses, abrir cada número hasta el comprobante). Del teléfono a la pantalla grande: un número o una
+  alerta dice "esto merece mirarse" y se abre completo; en el teléfono lo grande se ve resumido, no
+  achicado.
+- **La vista de quien mira, en capas** (de lo general al detalle): 0. aviso (solo excepciones),
+  1. parte del día, 2. el período, 3. las tres preguntas, 4. el detalle de cada número.
+- **Decisor es una capacidad, no un puesto excluyente:** en un local chico el socio, el decisor y a
+  veces el que carga son la misma persona. Más adelante, una persona va a poder tener varios roles en
+  una misma empresa (hoy tiene uno).
+- **Segundo nivel, las preguntas del decisor:** costo de lo vendido (% de ventas); peso de sueldos y
+  cargas; qué días y turnos rinden; cómo viene la caja (disponible vs. pagos de 30 días); salud
+  fiscal; comparativo sectorial.
+
 ## Principios de diseño (7-12-2026)
 El CBC se diseña para que dure aunque cambien las personas, los puestos y las herramientas. Antes de
 pensar pantallas o procesos, la pregunta de fondo no es quién hace cada tarea hoy, sino **qué hecho
@@ -544,12 +579,13 @@ validación al backend.
 - Un error inesperado del servidor ahora responde con su detalle (antes cortaba la conexión y la
   pantalla solo veía "Failed to fetch").
 
-## Entorno de prueba
-- Neon: rama **prueba** (copia de production). Render: servicio **cbcapi-prueba**
-  (https://cbcapi-prueba.onrender.com). Vercel: la vista previa de la rama `prueba` de `cbcfront`
-  (franja roja "ENTORNO DE PRUEBA"; hay que tener sesión en Vercel para verla).
-- Git: rama `prueba` en los dos repos. Se trabaja ahí, se prueba, y se pasa al real con un pull
-  request `prueba → main` que confirma Emi en GitHub.
+## Entorno de prueba (borrado el 8-12-2026)
+- Se usó para el multi-empresa y se borró (rama de Neon y servicio de Render): mientras el CBC no
+  tenga usuarios reales se trabaja directo sobre el real. Se rearma cuando haya gente cargando.
+- Cómo se arma: Neon → rama nueva desde production; Render → servicio nuevo desde la rama `prueba`
+  del repo con su `DATABASE_URL`; Vercel muestra la vista previa de esa rama (las pantallas detectan
+  "git-prueba" en la dirección, usan el servidor de prueba y muestran una franja roja).
+- Cada cambio llega al real con un pull request a `main` que confirma Emi en GitHub.
 - Antes de un cambio de estructura en el real: rama de respaldo en Neon (hay una:
   **respaldo-antes-multiempresa**, 7-12-2026) y `/admin/foto` antes y después.
 - Claves: cada rama de Neon tiene las suyas; nunca se pegan en el chat ni en capturas.
