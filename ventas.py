@@ -11,13 +11,15 @@
 # CRITERIOS CONTABLES (acordados con Emi):
 #  - Base del turno (Z) = operaciones brutas + invitaciones/descuentos + errores
 #    (lo mismo que la columna TOTAL de la Caja del subdiario).
-#  - Las propinas cobradas con tarjeta NO son venta: no llevan IVA ni INA. Se restan de la
-#    base y van a "Propinas Cobradas Pendientes de Distribucion"; cuando la cajera se las
-#    paga al personal en efectivo (anexo PROPINAS_PAGADAS: Debe esa cuenta / Haber efectivo)
-#    se cancela.
+#  - Propinas (criterio de Emi, 8-12-2026): se cobran por un canal aparte del posnet y NO
+#    estan dentro de la venta ni de la rendicion. Las cobradas (linea "propinas" del cierre
+#    de lote) van Debe Tarj. Pend. Acreditacion / Haber "Propinas Cobradas Pendientes de
+#    Distribucion" (deuda con el personal). Lo que la cajera paga en efectivo (anexo
+#    PROPINAS_PAGADAS) va Debe esa cuenta / Haber efectivo y si cuenta en la rendicion.
+#    El pago es opcional: lo no pagado queda como deuda hasta que otro pago la cancele.
 #  - IVA Debito Fiscal = 21/121 de lo formal (Fact. B + Fact. A + NC + anulaciones).
-#  - INA = 21/121 de lo informal (base sin propinas - formal).
-#  - Ventas Turno Dia / Noche = base sin propinas - IVA DF - INA.
+#  - INA = 21/121 de lo informal (base - formal).
+#  - Ventas Turno Dia / Noche = base - IVA DF - INA.
 #  - Cobros: efectivo (fondo efectivo), USD (fondo USD), tarjetas (Tarj. Pend. Acreditacion),
 #    MP (fondo MP), transferencias (fondo banco), cheques (fondo valores), apps y otros
 #    medios (Otros Creditos Corrientes), deudores (Deudores por Ventas).
@@ -219,8 +221,8 @@ def calcular_turno(cur, t, anexos):
                 invit -= abs(_r(a.get("importe")))
     errores = sum(_r(a.get("importe")) for a in anexos if a["tipo"] == "ERROR")
     z = _r(brutas + invit + errores)
-    propinas = _r(t.get("propinas_tarjeta"))
-    base = _r(z - propinas)
+    propinas = _r(t.get("propinas_tarjeta"))   # canal aparte: no se toca la venta
+    base = z
     iva_df = _r(formal * 21 / 121)
     ina = _r((base - formal) * 21 / 121)
     ventas = _r(base - iva_df - ina)
@@ -279,6 +281,7 @@ def calcular_turno(cur, t, anexos):
     if ina:
         lineas.append((nombre("INA"), 0, ina, etiqueta)) if ina > 0 else lineas.append((nombre("INA"), -ina, 0, etiqueta))
     if propinas:
+        lineas.append((nombre("TARJETAS_PEND_ACREDITACION"), propinas, 0, f"{etiqueta} - propinas cobradas con tarjeta"))
         lineas.append((nombre("PROPINAS_PEND"), 0, propinas, f"{etiqueta} - propinas cobradas con tarjeta"))
 
     # Gastos pagados con la caja del turno
