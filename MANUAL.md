@@ -351,8 +351,28 @@ de fantasía es el que se ve arriba. **El convenio y el corte patrimonial los de
 - **Rendición:** lo rendido = medios electrónicos + efectivo en pesos + dólares en pesos + gastos
   pagados de la caja + propinas pagadas + deudores + señas netas. Se compara con las operaciones a
   rendir; la diferencia (sobrante o faltante) se avisa en rojo.
-- **Propinas pagadas al personal en efectivo** se cargan como anexo (Debe Propinas Cobradas Pend. de
-  Distribución / Haber efectivo).
+- **Propinas (criterio acordado el 8-12-2026).** Se cobran por un canal aparte del posnet: no están
+  en la venta ni son parte de la rendición. En el cierre van en su propio recuadro, al pie del bloque
+  del posnet:
+  - *Propinas cobradas con tarjeta*: la línea de propinas del cierre de lote (dato declarado, auditable).
+    Asiento: Debe Tarj. Pend. Acreditación / Haber Propinas Cobradas Pend. de Distribución (deuda con
+    el personal). No toca ventas, IVA ni INA.
+  - *Propinas pagadas en efectivo*: es el egreso (Debe Propinas Cobradas Pend. / Haber efectivo) y sí
+    cuenta en la rendición. Es opcional: lo no pagado queda como deuda hasta que un pago la cancele.
+    La cuenta de propinas no se ofrece en "Salidas de la caja", para no cargar el pago dos veces.
+  - En la migración, los gastos del Excel viejo con concepto "propina" pasaron a propinas pagadas, y
+    se tomó lo pagado como cobrado en el mismo turno.
+- **Operación, venta e INA.** La operación es lo cobrado después de descuentos e invitaciones; la venta
+  es operación / 1,21 y la diferencia es IVA (lo formal) + INA (lo informal). Control: IVA + INA = 21%
+  de las ventas. Ejemplo: vino de 121 sin comprobante con 21 de descuento → operación 100, venta
+  82,64, INA 17,36. (El subdiario de Google calcula el INA sobre las operaciones I sin descontar
+  invitaciones ni errores: pendiente corregir la fórmula en el MODELO y después en cada subdiario.)
+- **Errores (8-12-2026).** Cada error dice qué estuvo mal:
+  - *Mesa*: había que tocar una mesa en el sistema (mesa sin cerrar, mesa de otro turno, descuento mal
+    hecho). Cambia la operación real: va a la venta con IVA/INA.
+  - *Cobro*: la mesa estaba bien y falló el cobro (anulaciones de posnet, cobro dividido, cobro de más
+    devuelto, cierre de lote mal declarado). No es venta: va a la cuenta "Errores de Cobro".
+  - Los dos explican la rendición igual; el resumen mensual los suma en "Anula. / Error" como Google.
 - **Contador de billetes** (20.000 a 10) y "Monedas" como importe.
 - Al cerrar con diferencias (de rendición o fiscal) el sistema pregunta "¿Querés cerrar el turno así
   de todos modos?"; sí → se cierra.
