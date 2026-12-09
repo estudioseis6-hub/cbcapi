@@ -4722,6 +4722,43 @@ def get_desglose_por_titular(cuenta: str, fecha_hasta: Optional[str] = None):
     finally:
         conn.close()
 
+@app.get("/saldos_por_titular")
+def saldos_por_titular(cuenta: str, fecha_hasta: Optional[str] = None):
+    """Saldo de una cuenta (por ejemplo "Proveedores de Alimentos a Pagar") abierto por titular a
+    una fecha, desde el libro diario: cada asiento se asigna al titular del comprobante o del pago
+    que lo generó. Lo que no tiene titular (aperturas, compensaciones, asientos manuales) va junto
+    como "(sin titular)". Saldo positivo = se le debe al titular. Sirve para comparar contra la
+    cuenta corriente del CBC viejo."""
+    conn = get_conn()
+    try:
+        with conn.cursor() as cur:
+            fecha_tope = fecha_hasta or date.today().isoformat()
+            cur.execute("SELECT id FROM plan_de_cuentas WHERE nombre = %s", (cuenta,))
+            fila = cur.fetchone()
+            if not fila:
+                return []
+            cur.execute("""
+                WITH duenos AS (
+                    SELECT id_asiento, MIN(id_titular::text) AS idt FROM (
+                        SELECT id_asiento, id_titular FROM operaciones WHERE id_asiento IS NOT NULL
+                        UNION SELECT id_asiento, id_titular FROM cashflow WHERE id_asiento IS NOT NULL
+                    ) x GROUP BY id_asiento
+                )
+                SELECT COALESCE(t.nombre, '(sin titular)') AS titular,
+                       ROUND(SUM(l.haber - l.debe)::numeric, 2) AS saldo
+                FROM asiento_lineas l
+                JOIN asientos a ON a.id = l.id_asiento AND COALESCE(a.anulado, false) = false
+                LEFT JOIN duenos d ON d.id_asiento = a.id
+                LEFT JOIN titulares t ON t.id::text = d.idt
+                WHERE l.id_cuenta = %s AND a.fecha <= %s
+                GROUP BY 1
+                HAVING ABS(SUM(l.haber - l.debe)) >= 0.005
+                ORDER BY 2 DESC
+            """, (fila["id"], fecha_tope))
+            return cur.fetchall()
+    finally:
+        conn.close()
+
 @app.get("/diagnostico_ecuacion")
 def diagnostico_ecuacion():
     """Los mismos 4 chequeos que se venían corriendo a mano por SQL cada vez que Balance no
