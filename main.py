@@ -1725,7 +1725,7 @@ def cambiar_cuenta_titular(id: int, r: CambiarCuentaTitularIn):
     conn = get_conn()
     try:
         with conn.cursor() as cur:
-            cur.execute("SELECT nombre, cuenta_patrimonial FROM titulares WHERE id = %s", (id,))
+            cur.execute("SELECT nombre, cuenta_patrimonial FROM titulares WHERE id::text = %s", (str(id),))
             t = cur.fetchone()
             if not t:
                 raise HTTPException(status_code=404, detail="Titular inexistente")
@@ -1756,7 +1756,7 @@ def cambiar_cuenta_titular(id: int, r: CambiarCuentaTitularIn):
                                VALUES (%s, %s, %s, %s)""", (ida, vieja, r.cuenta, motivo))
             cur.execute("UPDATE cashflow SET cod_cuenta = %s WHERE id_titular::text = %s AND cod_cuenta = %s", (r.cuenta, str(id), vieja))
             cf = cur.rowcount
-            cur.execute("UPDATE titulares SET cuenta_patrimonial = %s WHERE id = %s", (r.cuenta, id))
+            cur.execute("UPDATE titulares SET cuenta_patrimonial = %s WHERE id::text = %s", (r.cuenta, str(id)))
         conn.commit()
         return {"ok": True, "asientos": len(asientos), "lineas": lineas, "tesoreria": cf, "de": vieja, "a": r.cuenta}
     finally:
