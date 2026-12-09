@@ -1712,6 +1712,56 @@ def reimputar(r: ReimputarIn):
     finally:
         conn.close()
 
+class CambiarCuentaTitularIn(BaseModel):
+    cuenta: str          # nueva cuenta del pasivo/activo del titular (nombre exacto del Plan de Cuentas)
+    motivo: str = ""
+
+@app.post("/titulares/{id}/cambiar_cuenta")
+def cambiar_cuenta_titular(id: int, r: CambiarCuentaTitularIn):
+    """Pasa a un titular a otra cuenta de pasivo/activo (por ejemplo, de "Proveedores de Alimentos a
+    Pagar" a "Proveedores de Hielo a Pagar") con toda su historia: cambia la cuenta del titular y,
+    en cada asiento de sus comprobantes y de sus pagos, la línea de la cuenta vieja pasa a la nueva
+    (lo mismo en Tesorería). Cada asiento tocado queda en 'reimputaciones', para poder volver atrás."""
+    conn = get_conn()
+    try:
+        with conn.cursor() as cur:
+            cur.execute("SELECT nombre, cuenta_patrimonial FROM titulares WHERE id = %s", (id,))
+            t = cur.fetchone()
+            if not t:
+                raise HTTPException(status_code=404, detail="Titular inexistente")
+            vieja = t["cuenta_patrimonial"]
+            cur.execute("SELECT id FROM plan_de_cuentas WHERE nombre = %s", (r.cuenta,))
+            ph = cur.fetchone()
+            if not ph:
+                raise HTTPException(status_code=400, detail=f"No existe la cuenta '{r.cuenta}'")
+            if not vieja or vieja == r.cuenta:
+                raise HTTPException(status_code=400, detail="El titular ya está en esa cuenta (o no tiene cuenta)")
+            cur.execute("""CREATE TABLE IF NOT EXISTS reimputaciones (id serial PRIMARY KEY, id_asiento int,
+                cuenta_desde text, cuenta_hasta text, fecha_desde date, fecha_hasta date, motivo text,
+                creado timestamp DEFAULT (CURRENT_TIMESTAMP AT TIME ZONE 'America/Argentina/Buenos_Aires'))""")
+            cur.execute("""
+                SELECT DISTINCT x.id_asiento FROM (
+                    SELECT id_asiento FROM operaciones WHERE id_titular::text = %s AND id_asiento IS NOT NULL
+                    UNION SELECT id_asiento FROM cashflow WHERE id_titular::text = %s AND id_asiento IS NOT NULL
+                ) x JOIN asiento_lineas l ON l.id_asiento = x.id_asiento AND l.cuenta_patrimonial = %s
+            """, (str(id), str(id), vieja))
+            asientos = [f["id_asiento"] for f in cur.fetchall()]
+            motivo = r.motivo or f"Titular {t['nombre']}: de '{vieja}' a '{r.cuenta}'"
+            lineas = 0
+            for ida in asientos:
+                cur.execute("""UPDATE asiento_lineas SET cuenta_patrimonial = %s, id_cuenta = %s
+                               WHERE id_asiento = %s AND cuenta_patrimonial = %s""", (r.cuenta, ph["id"], ida, vieja))
+                lineas += cur.rowcount
+                cur.execute("""INSERT INTO reimputaciones (id_asiento, cuenta_desde, cuenta_hasta, motivo)
+                               VALUES (%s, %s, %s, %s)""", (ida, vieja, r.cuenta, motivo))
+            cur.execute("UPDATE cashflow SET cod_cuenta = %s WHERE id_titular::text = %s AND cod_cuenta = %s", (r.cuenta, str(id), vieja))
+            cf = cur.rowcount
+            cur.execute("UPDATE titulares SET cuenta_patrimonial = %s WHERE id = %s", (r.cuenta, id))
+        conn.commit()
+        return {"ok": True, "asientos": len(asientos), "lineas": lineas, "tesoreria": cf, "de": vieja, "a": r.cuenta}
+    finally:
+        conn.close()
+
 class PagoIn(BaseModel):
     fecha: str
     id_titular: int
