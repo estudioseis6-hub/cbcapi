@@ -4809,6 +4809,48 @@ def saldos_por_titular(cuenta: str, fecha_hasta: Optional[str] = None):
     finally:
         conn.close()
 
+@app.get("/saldos_titulares_meses")
+def saldos_titulares_meses(fechas: str):
+    """Para la Situación Patrimonial: el saldo de cada titular, en cada cuenta que sea la cuenta de
+    algún titular (proveedores, acreedores, préstamos…), al cierre de cada fecha pedida (lista
+    separada por comas). Mismo criterio que /saldos_por_titular, con el signo contable del
+    balance (debe − haber: una deuda sale negativa, como la cuenta). Lo que no tiene titular va
+    como "(sin titular)", así la suma de los titulares da el saldo de la cuenta."""
+    lista = [f.strip() for f in fechas.split(",") if f.strip()][:24]
+    conn = get_conn()
+    try:
+        with conn.cursor() as cur:
+            cur.execute("""SELECT DISTINCT p.id, p.nombre FROM plan_de_cuentas p
+                           JOIN titulares t ON t.cuenta_patrimonial = p.nombre""")
+            cuentas = {f["id"]: f["nombre"] for f in cur.fetchall()}
+            if not cuentas or not lista:
+                return []
+            filas = {}
+            for i, fecha in enumerate(lista):
+                cur.execute("""
+                    WITH duenos AS (
+                        SELECT id_asiento, MIN(id_titular::text) AS idt FROM (
+                            SELECT id_asiento, id_titular FROM operaciones WHERE id_asiento IS NOT NULL
+                            UNION SELECT id_asiento, id_titular FROM cashflow WHERE id_asiento IS NOT NULL
+                        ) x GROUP BY id_asiento
+                    )
+                    SELECT l.id_cuenta, COALESCE(t.nombre, '(sin titular)') AS titular,
+                           ROUND(SUM(l.debe - l.haber)::numeric, 2) AS saldo
+                    FROM asiento_lineas l
+                    JOIN asientos a ON a.id = l.id_asiento AND COALESCE(a.anulado, false) = false
+                    LEFT JOIN duenos d ON d.id_asiento = a.id
+                    LEFT JOIN titulares t ON t.id::text = d.idt
+                    WHERE l.id_cuenta = ANY(%s) AND a.fecha <= %s
+                    GROUP BY 1, 2
+                """, (list(cuentas.keys()), fecha))
+                for f in cur.fetchall():
+                    k = (cuentas[f["id_cuenta"]], f["titular"])
+                    filas.setdefault(k, [0.0] * len(lista))[i] = float(f["saldo"])
+            return [{"cuenta": c, "titular": t, "saldos": v} for (c, t), v in sorted(filas.items())
+                    if any(abs(x) >= 0.5 for x in v)]
+    finally:
+        conn.close()
+
 @app.get("/diagnostico_ecuacion")
 def diagnostico_ecuacion():
     """Los mismos 4 chequeos que se venían corriendo a mano por SQL cada vez que Balance no
