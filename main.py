@@ -2140,6 +2140,37 @@ def eliminar_operacion(id: int):
     finally:
         conn.close()
 
+class EliminarCargadoMalIn(BaseModel):
+    motivo: str
+
+@app.post("/operaciones/{id}/eliminar_cargado_mal")
+def eliminar_cargado_mal(id: int, r: EliminarCargadoMalIn):
+    """Elimina un comprobante que se cargó mal aunque ya tenga un pago aplicado (por ejemplo, una
+    nota de crédito migrada como factura). Solo desengancha ESTE comprobante del pago: el pago
+    sigue existiendo y lo que cancelaba de este comprobante queda como pago a cuenta del titular,
+    para compensar después. Anula el asiento del comprobante y deja el motivo registrado."""
+    if not (r.motivo or "").strip():
+        raise HTTPException(status_code=400, detail="Falta el motivo.")
+    conn = get_conn()
+    try:
+        with conn.cursor() as cur:
+            cur.execute("SELECT id, id_asiento, numero_comprobante FROM operaciones WHERE id = %s", (id,))
+            row = cur.fetchone()
+            if not row:
+                raise HTTPException(status_code=404, detail="Comprobante inexistente")
+            cur.execute("DELETE FROM aplicaciones_pago WHERE id_operacion = %s", (id,))
+            cur.execute("DELETE FROM cashflow WHERE id_operacion = %s AND confirmado = false", (id,))
+            cur.execute("DELETE FROM operaciones WHERE id = %s", (id,))
+            if row["id_asiento"] is not None:
+                cur.execute("""UPDATE asientos SET anulado = true,
+                        fecha_anulacion = (CURRENT_TIMESTAMP AT TIME ZONE 'America/Argentina/Buenos_Aires'),
+                        motivo_anulacion = %s WHERE id = %s""",
+                            (f"Comprobante {row['numero_comprobante']} cargado mal: {r.motivo}", row["id_asiento"]))
+        conn.commit()
+        return {"ok": True}
+    finally:
+        conn.close()
+
 class OperacionUpdateIn(BaseModel):
     fecha: str
     fecha_compra: Optional[str] = None
