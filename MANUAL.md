@@ -373,6 +373,11 @@ de fantasía es el que se ve arriba. **El convenio y el corte patrimonial los de
   - *Cobro*: la mesa estaba bien y falló el cobro (anulaciones de posnet, cobro dividido, cobro de más
     devuelto, cierre de lote mal declarado). No es venta: va a la cuenta "Errores de Cobro".
   - Los dos explican la rendición igual; el resumen mensual los suma en "Anula. / Error" como Google.
+- **Diferencias de caja en el Cuadro de Resultados (9-12-2026).** "Errores de Cobro" y "Diferencias de
+  Adición" están en el rubro Ventas (niv5 "Diferencias de Caja"), no en costos ni en extraordinarios:
+  son habituales y nacen en la caja. En el bloque Ventas van después de las deducciones impositivas:
+  operaciones netas − IVA − INA = ventas netas de impuestos; ± errores de cobro ± diferencia de
+  adición = TOTAL VENTAS NETAS. Así IVA + INA siguen siendo el 21% de las ventas netas de impuestos.
 - **Contador de billetes** (20.000 a 10) y "Monedas" como importe.
 - Al cerrar con diferencias (de rendición o fiscal) el sistema pregunta "¿Querés cerrar el turno así
   de todos modos?"; sí → se cierra.
