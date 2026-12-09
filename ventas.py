@@ -780,6 +780,27 @@ def nombres_frecuentes():
         conn.close()
 
 
+def _cuentas_turno(t, anexos):
+    """Los mismos numeros que calcular_turno (venta, IVA, INA, gastos de caja), sin armar el asiento
+    ni consultar la base: para informes que recorren muchos turnos."""
+    formal = _r(t.get("fact_b")) + _r(t.get("fact_a")) + _r(t.get("nc")) + _r(t.get("anulaciones"))
+    brutas = formal + _r(t.get("informal"))
+    invit = 0.0
+    for a in anexos:
+        if a["tipo"] == "INVITACION":
+            if a.get("importe_original") is not None and a.get("porcentaje") is not None:
+                invit -= _r(a["importe_original"]) * float(a["porcentaje"])
+            else:
+                invit -= abs(_r(a.get("importe")))
+    errores = sum(_r(a.get("importe")) for a in anexos if a["tipo"] == "ERROR")
+    z = _r(brutas + invit + errores)
+    iva_df = _r(formal * 21 / 121)
+    ina = _r((z - formal) * 21 / 121)
+    gastos = _r(sum(_r(a.get("importe")) for a in anexos if a["tipo"] in ("GASTO", "PROPINAS_PAGADAS")))
+    return {"formal": _r(formal), "brutas": _r(brutas), "invitaciones": _r(invit), "errores": _r(errores),
+            "total_turno": z, "iva_debito": iva_df, "ina": ina, "ventas_netas": _r(z - iva_df - ina), "gastos_caja": gastos}
+
+
 @router.get("/ventas/cuadro")
 def cuadro_ventas(anio: int):
     """El bloque Ventas del Cuadro de Resultados, por mes, con los mismos calculos del asiento de
@@ -803,7 +824,7 @@ def cuadro_ventas(anio: int):
             meses = {m: {k: 0.0 for k in claves} for m in range(1, 13)}
             for t in turnos:
                 ax = anexos.get(t["id"], [])
-                r = calcular_turno(cur, t, ax)["resumen"]
+                r = _cuentas_turno(t, ax)
                 m = meses[t["fecha"].month]
                 me = sum(float(t.get(k) or 0) for k in MEDIOS)
                 rendido = me + float(t.get("efectivo_pesos") or 0) - float(r["gastos_caja"] or 0) \
