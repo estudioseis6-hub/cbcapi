@@ -778,3 +778,55 @@ def nombres_frecuentes():
                     "invitados": [f["n"] for f in filas if f["tipo"] == "INVITACION"][:40]}
     finally:
         conn.close()
+
+
+@router.get("/ventas/cuadro")
+def cuadro_ventas(anio: int):
+    """El bloque Ventas del Cuadro de Resultados, por mes, con los mismos calculos del asiento de
+    cada turno (calcular_turno): operaciones brutas, invitaciones, errores de mesa, operaciones
+    netas, IVA, INA y ventas netas; y las dos clasificaciones que no suman ni restan: por
+    comprobante (F / I) y por medio de cobro (electronicos / efectivo y deudores). Solo turnos
+    cerrados (contabilizados)."""
+    conn = _conn()
+    try:
+        with conn.cursor() as cur:
+            cur.execute("""SELECT * FROM turnos_caja WHERE estado = 'CONTABILIZADO'
+                           AND EXTRACT(YEAR FROM fecha) = %s ORDER BY fecha, caja""", (anio,))
+            turnos = cur.fetchall()
+            cur.execute("""SELECT a.* FROM turnos_caja_anexos a JOIN turnos_caja t ON t.id = a.id_turno
+                           WHERE t.estado = 'CONTABILIZADO' AND EXTRACT(YEAR FROM t.fecha) = %s""", (anio,))
+            anexos = {}
+            for a in cur.fetchall():
+                anexos.setdefault(a["id_turno"], []).append(a)
+            claves = ("brutas", "invit", "err_mesa", "op_netas", "oper_f", "oper_i", "medios_elec",
+                      "efectivo_deudores", "iva", "ina", "ventas_netas", "turnos")
+            meses = {m: {k: 0.0 for k in claves} for m in range(1, 13)}
+            for t in turnos:
+                ax = anexos.get(t["id"], [])
+                r = calcular_turno(cur, t, ax)["resumen"]
+                m = meses[t["fecha"].month]
+                me = sum(float(t.get(k) or 0) for k in MEDIOS)
+                rendido = me + float(t.get("efectivo_pesos") or 0) - float(r["gastos_caja"] or 0) \
+                    + float(t.get("usd_cantidad") or 0) * float(t.get("usd_cotizacion") or 0)
+                for a in ax:
+                    if a["tipo"] == "DEUDOR":
+                        rendido += float(a.get("importe") or 0)
+                    elif a["tipo"] == "SENA_APLICADA":
+                        rendido += abs(float(a.get("importe") or 0))
+                    elif a["tipo"] == "SENA_COBRADA":
+                        rendido -= abs(float(a.get("importe") or 0))
+                m["brutas"] += r["brutas"]
+                m["invit"] += r["invitaciones"]
+                m["err_mesa"] += r["errores"]
+                m["op_netas"] += r["total_turno"]
+                m["oper_f"] += r["formal"]
+                m["oper_i"] += r["total_turno"] - r["formal"]
+                m["medios_elec"] += me
+                m["efectivo_deudores"] += rendido - me
+                m["iva"] += r["iva_debito"]
+                m["ina"] += r["ina"]
+                m["ventas_netas"] += r["ventas_netas"]
+                m["turnos"] += 1
+    finally:
+        conn.close()
+    return [{"mes": k, **{c: round(v, 2) for c, v in m.items()}} for k, m in meses.items()]
