@@ -4417,6 +4417,42 @@ def crear_asiento(a: AsientoIn):
     finally:
         conn.close()
 
+class AgregarLineasIn(BaseModel):
+    lineas: List[List]   # [[cuenta, debe, haber, descripcion], ...] — tienen que balancear entre sí
+    motivo: str = ""
+
+@app.post("/asientos/{id}/agregar_lineas")
+def agregar_lineas(id: int, r: AgregarLineasIn):
+    """Agrega líneas a un asiento ya registrado (por ejemplo, el devengamiento de intereses de un
+    plan de AFIP dentro del asiento del pago de la cuota, así queda a nombre del mismo titular).
+    Las líneas agregadas tienen que balancear entre sí. Queda registro en 'reimputaciones'."""
+    debe = round(sum(float(l[1] or 0) for l in r.lineas), 2)
+    haber = round(sum(float(l[2] or 0) for l in r.lineas), 2)
+    if abs(debe - haber) > 0.005:
+        raise HTTPException(status_code=400, detail=f"Las líneas no balancean: debe {debe} / haber {haber}")
+    conn = get_conn()
+    try:
+        with conn.cursor() as cur:
+            cur.execute("SELECT fecha FROM asientos WHERE id = %s", (id,))
+            a = cur.fetchone()
+            if not a:
+                raise HTTPException(status_code=404, detail="Asiento inexistente")
+            for l in r.lineas:
+                cur.execute("SELECT 1 FROM plan_de_cuentas WHERE nombre = %s", (l[0],))
+                if not cur.fetchone():
+                    raise HTTPException(status_code=400, detail=f"No existe la cuenta '{l[0]}'")
+            _agregar_lineas_asiento(cur, id, [(l[0], float(l[1] or 0), float(l[2] or 0), l[3] if len(l) > 3 else None) for l in r.lineas])
+            cur.execute("""CREATE TABLE IF NOT EXISTS reimputaciones (id serial PRIMARY KEY, id_asiento int,
+                cuenta_desde text, cuenta_hasta text, fecha_desde date, fecha_hasta date, motivo text,
+                creado timestamp DEFAULT (CURRENT_TIMESTAMP AT TIME ZONE 'America/Argentina/Buenos_Aires'))""")
+            cur.execute("""INSERT INTO reimputaciones (id_asiento, cuenta_desde, cuenta_hasta, fecha_desde, motivo)
+                           VALUES (%s, %s, %s, %s, %s)""",
+                        (id, None, "AGREGAR LINEAS: " + ", ".join(str(l[0]) for l in r.lineas), a["fecha"], r.motivo))
+        conn.commit()
+        return {"ok": True, "lineas": len(r.lineas)}
+    finally:
+        conn.close()
+
 @app.get("/asientos_con_lineas")
 def get_asientos_con_lineas(tipo_origen: Optional[str] = None, incluir_anulados: bool = True):
     """Igual que /asientos, pero cada uno ya trae sus líneas adentro — para no tener que
