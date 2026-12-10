@@ -814,3 +814,31 @@ contenedores del neto — ver punto de arriba).
 - Pendiente: proyecciones de Tesorería del 7-12-2026 de los comprobantes de los planes (capital e intereses) que quedaron como si fueran facturas a pagar; limpiarlas.
 - Pendiente: alta de plan en el CBC (número, cuotas, capital por impuesto, intereses) que arme el asiento y devengue solo con cada pago.
 - Pendiente (paso 3): en el balance, la próxima cuota de cada plan va a pasivo corriente (criterio mensual de Emi) y el resto a no corriente, sin asientos de reclasificación. Se agrega un dato informativo con las cuotas a vencer en los próximos 12 meses. Maqueta antes de tocar la pantalla.
+
+## Cómo se arma el balance y controles de cierre (10-12-2026)
+
+Lo que sigue sale de rearmar con Emi, asiento por asiento, el balance de octubre y noviembre de 2026 comparando el CBC viejo (Excel) con el CBC nuevo. Es la guía para las pantallas y controles que vienen.
+
+### El método de Emi para cada cuenta de pasivo
+
+1. Se trabaja por familia de titulares (Alimentos, Bebidas, Otros Proveedores de Mercadería, Acreedores Varios, Cargas Sociales, Planes AFIP, Aportes Sindicales…).
+2. **Control global primero:** por titular, saldo inicial + compras − pagos = saldo final del mes. Si los saldos inicial y final coinciden titular por titular, el pasivo del asiento cierra.
+3. **Después se abre el asiento:** las compras se separan en costo formal (subtotal), recuperables/otros impuestos de la factura, costo informal, IVA crédito fiscal, percepciones de IVA y de IIBB. Los pagos, por medio: banco, efectivo, valores emitidos pendientes de débito.
+4. La otra mitad del asiento (a qué cuenta de resultados va cada costo) se controla después contra el cuadro de resultados.
+
+**Pantalla a construir (papel de trabajo del cierre):** por cuenta y por mes, cada titular con saldo inicial / compras / pagos / saldo final, y al pie el asiento abierto en las mismas columnas que usa Emi (formal, recuperables, informal, IVA, percepciones; pagos por medio). Comparable directo con su balance.
+
+### Errores encontrados y qué tiene que hacer el CBC nuevo
+
+- **Saldo Final mal calculado en el CBC viejo** (UTHGRA y RESTRAINING, sep-oct 2026: la fórmula no sumaba algunas filas del mes). En el CBC nuevo el saldo sale siempre del libro diario; no hay fórmulas por fila.
+- **Pagos cargados como gasto directo a un titular que tenía facturas pendientes** (RESTRAINING: un pago por banco y otro en efectivo que estaban como gasto, duplicando el costo). Aviso a construir: al cargar un egreso a un titular con deuda en cuenta corriente, preguntar si se aplica a la cuenta corriente.
+- **Pago no aplicado a la factura:** cuando un pago se pasa a cuenta corriente después, aplicarlo a la factura (/compensar) para que la cuenta corriente la muestre cancelada y se borre la proyección de Tesorería.
+- **Signo invertido** (Roma con Amor: el CBC viejo lo tenía a favor y contra una cuenta de Otros Ingresos). Aviso a construir: proveedor con saldo a favor sin nota de crédito ni pago que lo explique.
+- **Provisiones a falta del comprobante real** (UTHGRA octubre: Emi estima cuando el estudio todavía no calculó las boletas). Hay que poder cargarlas marcadas como **provisión**, con aviso de "pendiente de reemplazar por el real", y reemplazarlas sin borrar a mano.
+- **Compras del mes no cargadas** (Cargas Sociales, Edesur, Estudio Contable, UTHGRA de noviembre): el control global (paso 2) las detecta. A futuro: aviso de titulares con compra recurrente mensual que todavía no tienen la del mes.
+- **Capital de los planes de AFIP en el titular equivocado:** resuelto con la cuenta puente; falta el alta de plan (ver Planes de AFIP).
+
+### Criterios acordados en estas revisiones
+
+- Ver las secciones de Ventas, Planes de AFIP y pasivos de este manual.
+- Los centavos de diferencia los ajusta Emi en su cuenta "Ajuste" (operaciones no habituales); en el CBC nuevo no se fuerzan.
