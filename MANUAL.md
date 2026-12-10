@@ -800,3 +800,13 @@ contenedores del neto — ver punto de arriba).
   aunque exista bien en la base — pasó hoy con 4 Fondos de prueba (ya eliminados). Evaluar si vale
   la pena rediseñar esa pantalla o si el sistema de slots fijos es intencional y hay que
   documentarlo mejor para no crear Fondos con abreviaturas raras.
+
+## Planes de AFIP (9-12-2026)
+
+- Cada plan es un titular propio, con el nombre "Plan" + número de AFIP (ej. "Plan W833339").
+- Alta del plan: el capital sale de la deuda original (IVA a Pagar y/o Cargas Sociales a Pagar) y pasa al plan a través de la cuenta puente **Pase a Planes AFIP**, que siempre queda en cero:
+  - Ajuste en el titular de origen (AFIP Cargas Sociales / AFIP IVA): Debe Cargas Sociales a Pagar (o IVA) / Haber Pase a Planes AFIP.
+  - Capital en el titular del plan: Debe Pase a Planes AFIP / Haber Planes AFIP a Largo Plazo.
+  - Se hace así porque el CBC asigna el titular por asiento, no por línea.
+- Pendiente (paso 2): intereses a devengar como cuenta regularizadora del pasivo. Los financieros se devengan 1/n por cuota; criterio para los resarcitorios a definir con Emi. Las diferencias por pagar una cuota fuera de término van directo a resultados.
+- Pendiente (paso 3): en el balance, la próxima cuota de cada plan va a pasivo corriente (criterio mensual de Emi) y el resto a no corriente, sin asientos de reclasificación. Se agrega un dato informativo con las cuotas a vencer en los próximos 12 meses. Maqueta antes de tocar la pantalla.
