@@ -1664,6 +1664,7 @@ class ReimputarIn(BaseModel):
     cuenta_hasta: Optional[str] = None   # nueva cuenta (nombre exacto del Plan de Cuentas)
     fecha: Optional[str] = None          # nueva fecha del hecho (asiento + comprobante/movimiento)
     id_titular: Optional[int] = None     # nuevo titular del movimiento de Tesorería (ej. pago que cancela un devengado)
+    lado: Optional[str] = None           # "debe" o "haber": cambia solo las líneas de ese lado (cuando la cuenta está en los dos)
     motivo: str = ""
 
 @app.post("/reimputar")
@@ -1687,8 +1688,9 @@ def reimputar(r: ReimputarIn):
                 ph = cur.fetchone()
                 if not ph:
                     raise HTTPException(status_code=400, detail=f"No existe la cuenta '{r.cuenta_hasta}'")
+                filtro_lado = {"debe": " AND debe > 0", "haber": " AND haber > 0"}.get((r.lado or "").lower(), "")
                 cur.execute("""UPDATE asiento_lineas SET cuenta_patrimonial = %s, id_cuenta = %s
-                               WHERE id_asiento = %s AND cuenta_patrimonial = %s""",
+                               WHERE id_asiento = %s AND cuenta_patrimonial = %s""" + filtro_lado,
                             (r.cuenta_hasta, ph["id"], r.id_asiento, r.cuenta_desde))
                 cambios = cur.rowcount
                 if not cambios:
