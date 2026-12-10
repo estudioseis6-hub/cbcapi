@@ -848,3 +848,15 @@ Lo que sigue sale de rearmar con Emi, asiento por asiento, el balance de octubre
 Criterio provisorio de Emi para el cierre: todas las acreditaciones de tarjetas del mes entran al banco y bajan directamente Tarj. Credit. Pend. Acreditación (Debe Banco / Haber Tarjetas pendientes). Esto supone que todo lo acreditado corresponde a ventas anteriores, y no es así: cada medio se acredita a su plazo según el acuerdo con la procesadora (Payway, etc.): débito ~48 hs, crédito nacional ~10-12 días, internacionales ~18 días (plazos a confirmar).
 
 **A construir:** conciliación de tarjetas que vincule cada acreditación con los cierres de lote/ventas que la originan (por tarjeta, plazo y fecha de cierre de lote), incluyendo las propinas cobradas por posnet, comisiones, retenciones y percepciones que descuenta la procesadora. El saldo de Tarjetas pendientes tiene que poder explicarse lote por lote.
+
+## Guía de diseño del CBC (10-12-2026)
+
+Referencia aprobada por Emi: la maqueta "Tarjetas y cobros electrónicos · Diciembre 2025" (tarjetas-mes.html). Esos colores y esa simpleza son el estilo buscado para todo el CBC.
+
+- Fondo blanco; texto #1B263B; textos secundarios #5d6f82; grises de dato pendiente #94a3b8 en itálica.
+- Encabezados de tabla #415A77 con letra blanca, 10,5–11 px; agrupadores de columnas en mayúsculas chicas, centrados.
+- Bordes de recuadro #ADBFCE (1 px, radio 8 px); separadores de fila #DEE7F2.
+- Bandas de sección #F6F8FB con título en mayúsculas chicas color #415A77.
+- Totales: línea simple gris oscuro (#64748b) sobre el importe, negrita; totales de primer nivel en mayúsculas con fondo #DEE7F2 y margen blanco a los costados, sin líneas.
+- Fuentes chicas (11–11,5 px en tablas), sin naranjas ni colores fuertes; importes sin "$", alineados a la derecha.
+- Una tabla que se lee de corrido y cuyos totales ya son el asiento; cuadros chicos al pie para lo que sale de esos totales.
