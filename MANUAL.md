@@ -842,3 +842,9 @@ Lo que sigue sale de rearmar con Emi, asiento por asiento, el balance de octubre
 
 - Ver las secciones de Ventas, Planes de AFIP y pasivos de este manual.
 - Los centavos de diferencia los ajusta Emi en su cuenta "Ajuste" (operaciones no habituales); en el CBC nuevo no se fuerzan.
+
+### Pendiente: acreditaciones de tarjetas (10-12-2026)
+
+Criterio provisorio de Emi para el cierre: todas las acreditaciones de tarjetas del mes entran al banco y bajan directamente Tarj. Credit. Pend. Acreditación (Debe Banco / Haber Tarjetas pendientes). Esto supone que todo lo acreditado corresponde a ventas anteriores, y no es así: cada medio se acredita a su plazo según el acuerdo con la procesadora (Payway, etc.): débito ~48 hs, crédito nacional ~10-12 días, internacionales ~18 días (plazos a confirmar).
+
+**A construir:** conciliación de tarjetas que vincule cada acreditación con los cierres de lote/ventas que la originan (por tarjeta, plazo y fecha de cierre de lote), incluyendo las propinas cobradas por posnet, comisiones, retenciones y percepciones que descuenta la procesadora. El saldo de Tarjetas pendientes tiene que poder explicarse lote por lote.
