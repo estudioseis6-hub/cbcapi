@@ -808,5 +808,9 @@ contenedores del neto — ver punto de arriba).
   - Ajuste en el titular de origen (AFIP Cargas Sociales / AFIP IVA): Debe Cargas Sociales a Pagar (o IVA) / Haber Pase a Planes AFIP.
   - Capital en el titular del plan: Debe Pase a Planes AFIP / Haber Planes AFIP a Largo Plazo.
   - Se hace así porque el CBC asigna el titular por asiento, no por línea.
-- Pendiente (paso 2): intereses a devengar como cuenta regularizadora del pasivo. Los financieros se devengan 1/n por cuota; criterio para los resarcitorios a definir con Emi. Las diferencias por pagar una cuota fuera de término van directo a resultados.
+- Intereses (resarcitorios y financieros): al suscribir el plan van al debe de **Intereses a Devengar Planes AFIP** (regularizadora del pasivo, 2.2.2.1.1.3). En el asiento del pago de cada cuota se agrega: Debe Intereses y Recargos Fiscales / Haber Intereses a Devengar Planes AFIP por 1/n del total de intereses (la última cuota absorbe el redondeo). Así el devengamiento queda a nombre del plan.
+- Intereses y Recargos Fiscales está en Operaciones Extraordinarias (no habituales): deja a la vista los errores administrativos, olvidos de pago y deudas fiscales que hubo que regularizar. Las diferencias por pagar una cuota fuera de término van directo a esta cuenta.
+- Pendiente: los resarcitorios ya están devengados al suscribir (son por el tiempo pasado); hoy se devengan igual que los financieros para simplificar. Revisar si se quieren llevar enteros a resultados en el mes del plan.
+- Pendiente: proyecciones de Tesorería del 7-12-2026 de los comprobantes de los planes (capital e intereses) que quedaron como si fueran facturas a pagar; limpiarlas.
+- Pendiente: alta de plan en el CBC (número, cuotas, capital por impuesto, intereses) que arme el asiento y devengue solo con cada pago.
 - Pendiente (paso 3): en el balance, la próxima cuota de cada plan va a pasivo corriente (criterio mensual de Emi) y el resto a no corriente, sin asientos de reclasificación. Se agrega un dato informativo con las cuotas a vencer en los próximos 12 meses. Maqueta antes de tocar la pantalla.
