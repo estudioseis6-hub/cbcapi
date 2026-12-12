@@ -868,3 +868,13 @@ Referencia aprobada por Emi: la maqueta "Tarjetas y cobros electrónicos · Dici
 - Al liquidar: Debe Banco (neto) + Aranceles a Deducir (se cancela) + IVA CF + Percepción IVA + Retención IIBB / Haber Tarjetas Pendientes (presentado). Si el arancel real difiere del devengado, la diferencia va a aranceles del mes de liquidación y la marca el control.
 - Tarjetas Pendientes queda siempre igual a la suma de lotes presentados sin cobrar (verificable contra los resúmenes); el neto realizable es Tarjetas Pendientes − Aranceles a Deducir.
 - Fórmulas Payway verificadas dic-2025 a nov-2026 (403 de 443 días al centavo): arancel = crédito × tasa + débito × tasa (propinas en general sin arancel); IVA = 21% × (arancel + cobro anticipado); percepción IVA = 3% × (arancel + cobro anticipado); retención IIBB = 2,5% × (ventas sin propinas − arancel − cobro anticipado − IVA − percepción). Tasas como variables (débito 1% → 1,2% → 1,4%/1,6% según establecimiento). Cobro anticipado activo dic-2025 a abr-2026 (5,18 M). Anomalía a reclamar: 06/10/2026, retención IIBB duplicada en est. 161 y 211 (24.446,55).
+
+### Circuito de tarjetas y proyección (12-12-2026)
+
+1. El cajero carga el cierre de lote del posnet: establecimiento/tarjeta, número de lote, crédito, débito y propinas (no necesita saber nada más).
+2. El sistema registra la venta (Debe Tarjetas Pendientes / Haber Ventas y Propinas Pendientes de Distribución) y calcula por lote, con las fórmulas y tasas vigentes, arancel, cobro anticipado (si está activo), IVA, percepción IVA, retención IIBB y neto, y la fecha probable de acreditación según tarjeta y producto (plazos medidos del historial).
+3. Tesorería proyecta por lote el **neto que entra al banco** (después de aranceles y deducciones impositivas).
+4. Al cierre del mes: devengamiento automático de arancel y cobro anticipado de los lotes sin cobrar contra Aranceles a Deducir de Tarjetas.
+5. Al llegar el resumen/extracto: se empareja cada lote con su liquidación, la proyección se reemplaza por lo real, se hace el asiento de liquidación y se marcan diferencias.
+
+Puente balance ↔ Tesorería (siempre visible en el cuadro de tarjetas): Tarjetas Pendientes (bruto) − Aranceles a Deducir = valor en el balance; − créditos fiscales a nacer al liquidar (IVA, percepción, retención IIBB) = proyección de Tesorería. Los créditos fiscales vuelven como menor impuesto a pagar (a futuro, proyectables en las DDJJ).
