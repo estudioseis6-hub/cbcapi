@@ -860,3 +860,11 @@ Referencia aprobada por Emi: la maqueta "Tarjetas y cobros electrónicos · Dici
 - Totales: línea simple gris oscuro (#64748b) sobre el importe, negrita; totales de primer nivel en mayúsculas con fondo #DEE7F2 y margen blanco a los costados, sin líneas.
 - Fuentes chicas (11–11,5 px en tablas), sin naranjas ni colores fuertes; importes sin "$", alineados a la derecha.
 - Una tabla que se lee de corrido y cuyos totales ya son el asiento; cuadros chicos al pie para lo que sale de esos totales.
+
+### Criterio acordado: devengamiento de aranceles de tarjetas (12-12-2026)
+
+- **Arancel y cobro anticipado** se devengan en el **mes de la venta** (fecha de presentación del lote), en líneas separadas y por tarjeta (establecimiento), dentro del grupo "Aranceles Tarjetas de Crédito". Contrapartida: cuenta regularizadora del activo **"Aranceles a Deducir de Tarjetas"** (saldo acreedor, resta de Tarjetas Pendientes de Acreditación).
+- **IVA de los cargos, percepción IVA RG 2408 y retención IIBB** se toman en el **mes de la liquidación** de Payway (cuando nacen como créditos fiscales y los toma el estudio).
+- Al liquidar: Debe Banco (neto) + Aranceles a Deducir (se cancela) + IVA CF + Percepción IVA + Retención IIBB / Haber Tarjetas Pendientes (presentado). Si el arancel real difiere del devengado, la diferencia va a aranceles del mes de liquidación y la marca el control.
+- Tarjetas Pendientes queda siempre igual a la suma de lotes presentados sin cobrar (verificable contra los resúmenes); el neto realizable es Tarjetas Pendientes − Aranceles a Deducir.
+- Fórmulas Payway verificadas dic-2025 a nov-2026 (403 de 443 días al centavo): arancel = crédito × tasa + débito × tasa (propinas en general sin arancel); IVA = 21% × (arancel + cobro anticipado); percepción IVA = 3% × (arancel + cobro anticipado); retención IIBB = 2,5% × (ventas sin propinas − arancel − cobro anticipado − IVA − percepción). Tasas como variables (débito 1% → 1,2% → 1,4%/1,6% según establecimiento). Cobro anticipado activo dic-2025 a abr-2026 (5,18 M). Anomalía a reclamar: 06/10/2026, retención IIBB duplicada en est. 161 y 211 (24.446,55).
