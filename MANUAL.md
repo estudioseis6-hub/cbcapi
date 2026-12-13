@@ -895,3 +895,26 @@ Puente balance ↔ Tesorería (siempre visible en el cuadro de tarjetas): Tarjet
 - Fondo azul del logo (#2e5b92), gráfico "CBC 2026" en claro, links en blanco.
 - Franja blanca superior: logo del 6, "CBC" en fuente fina y el lema **"Interactive Accounting"**; a la derecha, selector desplegable de la empresa (las empresas a las que el usuario tiene acceso) y la fecha.
 - Ícono de la app instalable (favicon y manifest) = logo del estudio.
+
+## Proyección de ventas y patrones del sector (13-12-2026, en construcción)
+**Cálculo acordado (para empezar):**
+- Proyección del mes = acumulado real + Σ (días que faltan) valor esperado de ese día de la semana.
+- Valor esperado de un día de la semana = lo vendido ese día de la semana en los **últimos 3 meses corridos** ÷ **cantidad de esos días en el calendario** (no ÷ días con ventas). Así los días cerrados se corrigen solos.
+- 3 meses y no 6: en Argentina la inflación y los cambios del negocio hacen que lo viejo pierda sustancia rápido. Variante a evaluar después con números (reconstruyendo hacia atrás el error de cada una): promedio ponderado (último mes ×3, anteúltimo ×2, el anterior ×1).
+- El gráfico "Promedio por día de la semana" del tablero usa la misma ventana que la proyección.
+- Hoy el parte diario proyecta distinto (promedio de toda la historia ÷ días con ventas): sobreestima (p. ej. lunes de feriado). A corregir con este criterio.
+
+**Presupuesto, proyección y error (para debatir):**
+- Presupuesto: se fija antes del mes y no cambia; se mide real vs presupuesto.
+- Proyección: se recalcula todos los días.
+- Para medir cuánto le erramos: guardar la "foto" diaria de la proyección; la del día 1 mide el método. Los meses pasados se pueden reconstruir (la fórmula es fija).
+
+**Patrones del sector (de Emi):**
+- Meses fuertes: noviembre, diciembre, marzo. Flojos: mayo, junio, julio. → con 3 meses de ventana hará falta un **factor estacional** por mes (cuando haya un año de datos, lo calcula el sistema).
+- Días de apertura: se detectan solos por el patrón de las cajas. El 99% respeta el día de cierre para siempre (Tavlon es excepción: cambió varias veces).
+- Feriados: facturan al mediodía como un domingo; la víspera de feriado a la noche se comporta como un viernes/sábado.
+- Fechas especialísimas para todos: Día del Amigo y Día de los Enamorados. Navidad: la mayoría abre el 24 desde la mañana hasta las 16:30 y reabre el 25 desde las 16:30. Casos particulares (p. ej. Betular Patisserie): Día de la Madre muy fuerte.
+- Eventos privados: no se contemplan en el cálculo si no son el giro habitual del negocio.
+- Aumentos de precio: en general cada 3 o 4 meses según inflación; el promedio de 3 meses los absorbe en parte (tema a mejorar).
+- **Cubiertos (pax) mensuales: el único indicador que mide de verdad el aumento de actividad** (los pesos mezclan precio y volumen). Dato clave y poco usado: hay que cargarlo siempre.
+- En Configuración de cada empresa, una persona podrá agregar lo particular (día de cierre, fechas especiales propias, temporadas).
