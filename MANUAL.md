@@ -882,3 +882,14 @@ Referencia aprobada por Emi: la maqueta "Tarjetas y cobros electrónicos · Dici
 Puente balance ↔ Tesorería (siempre visible en el cuadro de tarjetas): Tarjetas Pendientes (bruto) − Aranceles a Deducir = valor en el balance; − créditos fiscales a nacer al liquidar (IVA, percepción, retención IIBB) = proyección de Tesorería. Los créditos fiscales vuelven como menor impuesto a pagar (a futuro, proyectables en las DDJJ).
 
 **Pendiente para la proyección de impuestos (13-12-2026):** cuando el flujo proyecte los pagos de IVA e IIBB, descontar las retenciones y percepciones que Payway va a deducir de los lotes pendientes (y las ya sufridas), para no proyectarlas dos veces. Ojo con el saldo a favor: si las retenciones/percepciones superan el impuesto a pagar, esa plata queda inmovilizada y deja de ser disponible.
+
+## Pendiente de diseño — Entrada del socio (13-12-2026, pensado en voz alta, nada definido)
+- Hoy el socio entra directo al parte diario. Emi lo pone en crisis: el socio es quien más información necesita, y las preguntas "¿Cómo nos fue?", "¿Cómo estamos?", "¿Cuánto podemos distribuir?" son para él.
+- Idea: el socio es una persona muy ocupada; necesita un **disparador** que lo llame. Lo rutinario lo trae (notificación con sonido: "Se actualizaron las ventas de ayer"), entra al parte diario, y desde el parte un link lo lleva al universo del CBC (las tres preguntas, Balance).
+- Técnicamente: notificaciones push de la app instalada (Android y computadora; iPhone si instaló la app).
+- Menú propuesto para el socio (solo lectura): Parte diario, ¿Cómo nos fue?, ¿Cómo estamos?, ¿Cuánto podemos distribuir?, Balance. Sin lo operativo.
+
+## Pantalla de Inicio (13-12-2026)
+- Fondo azul del logo (#2e5b92), gráfico "CBC 2026" en claro, links en blanco.
+- Franja blanca superior: logo del 6, "CBC" en fuente fina y el lema **"Interactive Accounting"**; a la derecha, selector desplegable de la empresa (las empresas a las que el usuario tiene acceso) y la fecha.
+- Ícono de la app instalable (favicon y manifest) = logo del estudio.
