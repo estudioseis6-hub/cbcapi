@@ -80,6 +80,16 @@ app.include_router(circuito_f_router)
 from ventas import router as ventas_router, asegurar_esquema as _ventas_esquema
 app.include_router(ventas_router)
 
+from tarjetas import router as tarjetas_router, asegurar_esquema as _tarjetas_esquema
+app.include_router(tarjetas_router)
+
+@app.on_event("startup")
+def _esquema_tarjetas():
+    try:
+        _tarjetas_esquema()
+    except Exception as e:
+        print("esquema tarjetas:", e)
+
 @app.on_event("startup")
 def _esquema_ventas():
     try:
