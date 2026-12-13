@@ -888,6 +888,8 @@ Puente balance ↔ Tesorería (siempre visible en el cuadro de tarjetas): Tarjet
 - Idea: el socio es una persona muy ocupada; necesita un **disparador** que lo llame. Lo rutinario lo trae (notificación con sonido: "Se actualizaron las ventas de ayer"), entra al parte diario, y desde el parte un link lo lleva al universo del CBC (las tres preguntas, Balance).
 - Técnicamente: notificaciones push de la app instalada (Android y computadora; iPhone si instaló la app).
 - Menú propuesto para el socio (solo lectura): Parte diario, ¿Cómo nos fue?, ¿Cómo estamos?, ¿Cuánto podemos distribuir?, Balance. Sin lo operativo.
+- **Premisa cambiada (13-12-2026, 17:40):** el teléfono **no es puente** hacia el CBC. Es un **medio propio, una fuente en sí misma** (igual que la pantalla de Inicio lo es para el administrador), que muestra solo lo que entra cómodo en un teléfono: el parte diario y las respuestas cortas a las tres preguntas, con un nivel de profundidad. Sin links ni carteles hacia la computadora. Es el modelo de la industria (Xero, QuickBooks, Toast, bancos): app = vistazo; web = análisis.
+- Dos fuentes sobre los mismos datos: **teléfono** (socio, vistazo diario, notificaciones) e **Inicio en la computadora** (administrador rutinariamente; estudio; socio ocasionalmente, cuando se sienta a analizar).
 
 ## Pantalla de Inicio (13-12-2026)
 - Fondo azul del logo (#2e5b92), gráfico "CBC 2026" en claro, links en blanco.
