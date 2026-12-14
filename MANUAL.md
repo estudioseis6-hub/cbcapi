@@ -709,6 +709,11 @@ entró al CBC ("Ingre. x Vtas.") tiene que coincidir con el rendido en efectivo 
   compartida"), siempre abierto en la PC de la caja, y la cajera elige su nombre de la lista al cerrar,
   como en los POS (Fudo, Maxirest). No se le pide a ningún trabajador un mail personal. Un usuario de
   cajera con nombre asignado sigue funcionando (nombre fijo). Posible mejora futura: PIN de 4 números.
+- HECHO (14-12-2026): el bloque "Salidas de la caja" pasó a "Salidas y entradas de caja": cada renglón
+  tiene un selector Sale / Entra y el importe se carga siempre en positivo; el sistema pone el signo
+  (sale = egreso, entra = ingreso que no es venta, p. ej. una devolución de un proveedor). En el
+  subdiario de Google se escribe en Anexos G con su signo (negativo sale, positivo entra), como lo
+  espera la Caja (I. VTA. EF = $RINDE − GASTOS). Los turnos migrados con ingresos se ven como "Entra".
 - Cierre de turno en Google (paso previo al CBC, 14-12-2026): la pantalla del CBC corre dentro de cada
   "Subdiario Ventas [cliente] previo" (Apps Script vinculado: CierreTurno.gs + Index.html, que carga
   cbcfront/public/subdiario/cierre-turno.js) y escribe en Caja/Anexos + hoja oculta "Cierres".
