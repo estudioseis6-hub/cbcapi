@@ -957,3 +957,8 @@ Parámetros: Configuración → 4. Ventas y cajas (margen a facturar, exceso ace
 - Proyección = acumulado real del mes + Σ, por cada día que falta, el valor esperado de su día de la semana (sección 3).
 - En el tablero: indicador "Proyección del mes" (acumulado + esperado) y barras punteadas con el valor esperado de cada día que falta.
 - Pendiente: factor estacional por mes, feriados y vísperas, fechas especiales; foto diaria de la proyección para medir el error (la del día 1 mide el método).
+
+## Pantallas de Ventas (14-12-2026)
+- **Ventas detalladas por día**: la guía de control del estudio, "nuestra plataforma donde está todo". Lo declarado en cada cierre de turno, un renglón por día, con las 44 columnas y el orden del Resumen mensual del subdiario (mismos cálculos). Se elige el mes (abre en el mes en curso). Se irá ampliando.
+- **Ventas: gráficos y ratios**: lo general, para socios: indicadores, operaciones brutas por día con proyección, últimos 12 meses. Tipo diapositivas/resúmenes. Todos los bloques del mismo ancho, gráficos a tamaño real.
+- Lección (14-12-2026): las tablas con datos se traen del diseño aprobado (subdiario), no se inventan columnas.
