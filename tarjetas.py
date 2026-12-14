@@ -28,89 +28,129 @@ def _r(x):
 
 
 # ---------------------------------------------------------------- parámetros Payway
-# Feriados (días sin presentación ni acreditación)
-FERIADOS = {
-    "2025-11-21", "2025-11-24", "2025-12-08", "2025-12-24", "2025-12-25", "2025-12-31",
-    "2026-01-01", "2026-02-16", "2026-02-17", "2026-03-23", "2026-03-24", "2026-04-02", "2026-04-03",
-    "2026-05-01", "2026-05-25", "2026-06-15", "2026-06-20", "2026-07-09", "2026-07-10",
-    "2026-08-17", "2026-10-12", "2026-11-23", "2026-12-07", "2026-12-08", "2026-12-24",
-    "2026-12-25", "2026-12-31",
-}
-# Arancel crédito por tarjeta
-TASA_CREDITO = {"Visa": 0.02, "Master": 0.02, "Amex": 0.025, "Otras": 0.02}
-# Arancel débito por tarjeta, con vigencia (desde, tasa)
-TASA_DEBITO = {
-    "Visa": [("2025-01-01", 0.010), ("2026-04-01", 0.012), ("2026-10-01", 0.014)],
-    "Master": [("2025-01-01", 0.012), ("2026-05-01", 0.014), ("2026-11-01", 0.016)],
-    "Amex": [("2025-01-01", 0.010)], "Otras": [("2025-01-01", 0.010)],
-}
-# Cobro anticipado: tasa del mes sobre crédito + débito (tomada de las liquidaciones de Payway)
-COBRO_ANTICIPADO = {"2025-12": 0.03072, "2026-01": 0.03056, "2026-02": 0.03087,
-                    "2026-03": 0.03401, "2026-04": 0.02851}
-COBRO_ANTICIPADO_DESDE = "2025-12-10"
-# Plazos en días hábiles desde la presentación (que es el día hábil siguiente al turno)
-PLAZO_DEBITO = 1
-PLAZO_CREDITO = 8
-PLAZO_CON_ANTICIPADO = 1
-# Hasta esta fecha Payway pagó todo al día hábil siguiente (crédito incluido)
-PLAZO_CORTO_HASTA = "2026-04-30"
-IVA, PERCEPCION, IIBB = 0.21, 0.03, 0.025
+# Los números NO viven acá: están en la tabla tarjetas_parametros (Configuración → Tarjetas),
+# cada uno con su fecha de vigencia. Estos son solo los valores iniciales con que se crea la
+# tabla para una empresa nueva (verificados con las liquidaciones de Payway dic-2025 a nov-2026).
+TARJETAS = ("Visa", "Master", "Amex", "Otras")
+PARAMETROS_INICIALES = [
+    # (concepto, tarjeta, desde, valor, nota)
+    ("arancel_credito", "Visa", "2025-01-01", 0.02, ""),
+    ("arancel_credito", "Master", "2025-01-01", 0.02, ""),
+    ("arancel_credito", "Amex", "2025-01-01", 0.025, ""),
+    ("arancel_credito", "Otras", "2025-01-01", 0.02, ""),
+    ("arancel_debito", "Visa", "2025-01-01", 0.010, ""),
+    ("arancel_debito", "Visa", "2026-04-01", 0.012, ""),
+    ("arancel_debito", "Visa", "2026-10-01", 0.014, ""),
+    ("arancel_debito", "Master", "2025-01-01", 0.012, "Maestro"),
+    ("arancel_debito", "Master", "2026-05-01", 0.014, "Maestro"),
+    ("arancel_debito", "Master", "2026-11-01", 0.016, "Maestro"),
+    ("arancel_debito", "Amex", "2025-01-01", 0.010, ""),
+    ("arancel_debito", "Otras", "2025-01-01", 0.010, ""),
+    ("cobro_anticipado", None, "2025-01-01", 0.0, "sin cobro anticipado"),
+    ("cobro_anticipado", None, "2025-12-10", 0.03072, "tasa del mes sobre crédito + débito"),
+    ("cobro_anticipado", None, "2026-01-01", 0.03056, ""),
+    ("cobro_anticipado", None, "2026-02-01", 0.03087, ""),
+    ("cobro_anticipado", None, "2026-03-01", 0.03401, ""),
+    ("cobro_anticipado", None, "2026-04-01", 0.02851, ""),
+    ("cobro_anticipado", None, "2026-05-01", 0.0, "se dejó de cobrar"),
+    ("plazo_credito", None, "2025-01-01", 1, "días hábiles desde la presentación (pago anticipado)"),
+    ("plazo_credito", None, "2026-05-01", 8, "días hábiles desde la presentación"),
+    ("plazo_debito", None, "2025-01-01", 1, "días hábiles desde la presentación"),
+    ("iva", None, "2025-01-01", 0.21, "sobre arancel + cobro anticipado"),
+    ("percepcion_iva", None, "2025-01-01", 0.03, "RG 2408, sobre arancel + cobro anticipado"),
+    ("retencion_iibb", None, "2025-01-01", 0.025, "sobre ventas sin propinas − arancel − cobro antic. − IVA − percepción"),
+]
+FERIADOS_INICIALES = [
+    ("2025-11-21", "Puente"), ("2025-11-24", "Soberanía Nacional"), ("2025-12-08", "Inmaculada Concepción"),
+    ("2025-12-24", "Nochebuena (sin presentación)"), ("2025-12-25", "Navidad"), ("2025-12-31", "Fin de año (sin presentación)"),
+    ("2026-01-01", "Año Nuevo"), ("2026-02-16", "Carnaval"), ("2026-02-17", "Carnaval"), ("2026-03-23", "Puente"),
+    ("2026-03-24", "Memoria"), ("2026-04-02", "Malvinas"), ("2026-04-03", "Viernes Santo"), ("2026-05-01", "Día del Trabajador"),
+    ("2026-05-25", "Revolución de Mayo"), ("2026-06-15", "Güemes"), ("2026-06-20", "Belgrano"), ("2026-07-09", "Independencia"),
+    ("2026-07-10", "Puente"), ("2026-08-17", "San Martín"), ("2026-10-12", "Diversidad Cultural"), ("2026-11-23", "Soberanía Nacional"),
+    ("2026-12-07", "Puente"), ("2026-12-08", "Inmaculada Concepción"), ("2026-12-24", "Nochebuena (sin presentación)"),
+    ("2026-12-25", "Navidad"), ("2026-12-31", "Fin de año (sin presentación)"),
+]
 
 
-def _habil(d: date, n: int) -> date:
-    while n > 0:
-        d += timedelta(days=1)
-        if d.weekday() < 5 and d.isoformat() not in FERIADOS:
-            n -= 1
-    return d
+class Parametros:
+    """Parámetros vigentes de Payway leídos de la base, con su fecha de vigencia."""
+    def __init__(self, filas, feriados):
+        self.p = {}
+        for f in filas:
+            d = f["desde"].isoformat() if hasattr(f["desde"], "isoformat") else str(f["desde"])
+            self.p.setdefault((f["concepto"], f["tarjeta"]), []).append((d, float(f["valor"])))
+        for k in self.p:
+            self.p[k].sort()
+        self.feriados = {(x["fecha"].isoformat() if hasattr(x["fecha"], "isoformat") else str(x["fecha"])) for x in feriados}
+
+    def v(self, concepto, fecha, tarjeta=None, defecto=0.0):
+        lista = self.p.get((concepto, tarjeta)) or self.p.get((concepto, None)) or []
+        val = defecto
+        for desde, valor in lista:
+            if fecha >= desde:
+                val = valor
+        return val
+
+    def habil(self, d: date, n: int) -> date:
+        n = int(n)
+        while n > 0:
+            d += timedelta(days=1)
+            if d.weekday() < 5 and d.isoformat() not in self.feriados:
+                n -= 1
+        return d
 
 
-def _tasa_debito(tj, f):
-    t = TASA_DEBITO.get(tj, [("2025-01-01", 0.01)])
-    v = t[0][1]
-    for desde, tasa in t:
-        if f >= desde:
-            v = tasa
-    return v
+def leer_parametros(cur):
+    """Lee los parámetros de la empresa; si todavía no tiene, crea los iniciales."""
+    cur.execute("SELECT concepto, tarjeta, desde, valor FROM tarjetas_parametros")
+    filas = cur.fetchall()
+    if not filas:
+        for c, tj, d, v, nota in PARAMETROS_INICIALES:
+            cur.execute("INSERT INTO tarjetas_parametros (concepto, tarjeta, desde, valor, nota) VALUES (%s,%s,%s,%s,%s)",
+                        (c, tj, d, v, nota))
+        cur.execute("SELECT concepto, tarjeta, desde, valor FROM tarjetas_parametros")
+        filas = cur.fetchall()
+    cur.execute("SELECT fecha FROM tarjetas_feriados")
+    fer = cur.fetchall()
+    if not fer:
+        for d, nom in FERIADOS_INICIALES:
+            cur.execute("INSERT INTO tarjetas_feriados (fecha, nombre) VALUES (%s,%s)", (d, nom))
+        cur.execute("SELECT fecha FROM tarjetas_feriados")
+        fer = cur.fetchall()
+    return Parametros(filas, fer)
 
 
-def _anticipado(f):
-    if f < COBRO_ANTICIPADO_DESDE:
-        return 0.0
-    return COBRO_ANTICIPADO.get(f[:7], 0.0)
-
-
-def _calcular(f, tj, C, D, P, fa):
-    ar = C * TASA_CREDITO.get(tj, 0.02) + D * _tasa_debito(tj, f)
-    cf = (C + D) * _anticipado(f)
-    iva = IVA * (ar + cf)
-    pe = PERCEPCION * (ar + cf)
-    ib = IIBB * (C + D - ar - cf - iva - pe)
-    nc = C + D + P - ar - cf - iva - pe - ib
-    return {"fv": f, "tj": tj, "fa_calc": fa, "C": _r(C), "D": _r(D), "P": _r(P),
+def _calcular(P, f, tj, C, D, Pr, fa):
+    ar = C * P.v("arancel_credito", f, tj) + D * P.v("arancel_debito", f, tj)
+    cf = (C + D) * P.v("cobro_anticipado", f)
+    iva = P.v("iva", f) * (ar + cf)
+    pe = P.v("percepcion_iva", f) * (ar + cf)
+    ib = P.v("retencion_iibb", f) * (C + D - ar - cf - iva - pe)
+    nc = C + D + Pr - ar - cf - iva - pe - ib
+    return {"fv": f, "tj": tj, "fa_calc": fa, "C": _r(C), "D": _r(D), "P": _r(Pr),
             "ar": _r(ar), "cf": _r(cf), "iva": _r(iva), "pe": _r(pe), "ib": _r(ib), "nc": _r(nc)}
 
 
-def filas_desde_turnos(turnos):
+def filas_desde_turnos(turnos, P):
     filas = []
     for t in turnos:
         f = t["fecha"].isoformat() if hasattr(t["fecha"], "isoformat") else str(t["fecha"])
-        pres = _habil(date.fromisoformat(f), 1)
-        con_ant = f <= PLAZO_CORTO_HASTA
+        pres = P.habil(date.fromisoformat(f), 1)          # presentación: día hábil siguiente al turno
+        pc, pd = P.v("plazo_credito", f, defecto=8), P.v("plazo_debito", f, defecto=1)
         tarjetas = [("Visa", _r(t["visa_c"]), _r(t["visa_d"]), _r(t["propinas_tarjeta"])),
                     ("Master", _r(t["master"]), _r(t["maestro"]), 0.0),
                     ("Amex", _r(t["amex"]), 0.0, 0.0),
                     ("Otras", _r(t["otras_tarjetas"]), 0.0, 0.0)]
-        for tj, C, D, P in tarjetas:
-            if not (C or D or P):
+        for tj, C, D, Pr in tarjetas:
+            if not (C or D or Pr):
                 continue
-            if con_ant:
-                filas.append(_calcular(f, tj, C, D, P, _habil(pres, PLAZO_CON_ANTICIPADO).isoformat()))
+            if pc == pd:   # crédito y débito se pagan juntos
+                filas.append(_calcular(P, f, tj, C, D, Pr, P.habil(pres, pd).isoformat()))
             else:
-                if D or P:
-                    filas.append(_calcular(f, tj, 0.0, D, P, _habil(pres, PLAZO_DEBITO).isoformat()))
+                if D or Pr:
+                    filas.append(_calcular(P, f, tj, 0.0, D, Pr, P.habil(pres, pd).isoformat()))
                 if C:
-                    filas.append(_calcular(f, tj, C, 0.0, 0.0, _habil(pres, PLAZO_CREDITO).isoformat()))
+                    filas.append(_calcular(P, f, tj, C, 0.0, 0.0, P.habil(pres, pc).isoformat()))
     return filas
 
 
@@ -170,6 +210,35 @@ def asegurar_esquema():
                 CREATE INDEX IF NOT EXISTS tarjetas_acreditaciones_empresa ON tarjetas_acreditaciones (empresa_id);
                 ALTER TABLE tarjetas_acreditaciones ENABLE ROW LEVEL SECURITY;
             """)
+            cur.execute("""
+                CREATE TABLE IF NOT EXISTS tarjetas_parametros (
+                    id serial PRIMARY KEY,
+                    empresa_id int NOT NULL DEFAULT current_setting('app.empresa')::int,
+                    concepto text NOT NULL,      -- arancel_credito, arancel_debito, cobro_anticipado, plazo_credito, ...
+                    tarjeta text,                -- Visa | Master | Amex | Otras (vacío = todas)
+                    desde date NOT NULL,         -- vigencia
+                    valor numeric NOT NULL,
+                    nota text
+                );
+                CREATE TABLE IF NOT EXISTS tarjetas_feriados (
+                    id serial PRIMARY KEY,
+                    empresa_id int NOT NULL DEFAULT current_setting('app.empresa')::int,
+                    fecha date NOT NULL,
+                    nombre text
+                );
+                ALTER TABLE tarjetas_parametros ENABLE ROW LEVEL SECURITY;
+                ALTER TABLE tarjetas_feriados ENABLE ROW LEVEL SECURITY;
+            """)
+            for tabla in ("tarjetas_parametros", "tarjetas_feriados"):
+                cur.execute(f"DROP POLICY IF EXISTS por_empresa ON {tabla}")
+                cur.execute(f"""CREATE POLICY por_empresa ON {tabla}
+                               USING (empresa_id = current_setting('app.empresa', true)::int)
+                               WITH CHECK (empresa_id = current_setting('app.empresa', true)::int)""")
+                try:
+                    cur.execute(f"GRANT ALL ON {tabla} TO cbc_app")
+                    cur.execute(f"GRANT ALL ON SEQUENCE {tabla}_id_seq TO cbc_app")
+                except Exception:
+                    pass
             cur.execute("DROP POLICY IF EXISTS por_empresa ON tarjetas_acreditaciones")
             cur.execute("""CREATE POLICY por_empresa ON tarjetas_acreditaciones
                            USING (empresa_id = current_setting('app.empresa', true)::int)
@@ -201,9 +270,11 @@ def lotes(desde: str, hasta: str):
             cur.execute("SELECT fecha, tarjeta, importe FROM tarjetas_acreditaciones WHERE fecha BETWEEN %s AND %s",
                         (d0, h1))
             acr = cur.fetchall()
+            P = leer_parametros(cur)
+        conn.commit()
     finally:
         conn.close()
-    filas = confirmar(filas_desde_turnos(turnos), acr)
+    filas = confirmar(filas_desde_turnos(turnos, P), acr)
     filas.sort(key=lambda r: (r["fv"], ["Visa", "Master", "Amex", "Otras"].index(r["tj"])
                               if r["tj"] in ("Visa", "Master", "Amex", "Otras") else 9, r["fa"] or ""))
     return {"filas": filas}
@@ -241,5 +312,71 @@ def listar_acreditaciones(desde: Optional[str] = None, hasta: Optional[str] = No
                            WHERE (%s::date IS NULL OR fecha >= %s::date) AND (%s::date IS NULL OR fecha <= %s::date)
                            ORDER BY fecha, tarjeta""", (desde, desde, hasta, hasta))
             return cur.fetchall()
+    finally:
+        conn.close()
+
+
+# ---------------------------------------------------------------- parámetros (Configuración → Tarjetas)
+@router.get("/tarjetas/parametros")
+def ver_parametros():
+    conn = _conn()
+    try:
+        with conn.cursor() as cur:
+            leer_parametros(cur)
+            cur.execute("SELECT id, concepto, tarjeta, desde, valor, nota FROM tarjetas_parametros ORDER BY concepto, tarjeta NULLS FIRST, desde")
+            par = cur.fetchall()
+            cur.execute("SELECT id, fecha, nombre FROM tarjetas_feriados ORDER BY fecha")
+            fer = cur.fetchall()
+        conn.commit()
+        return {"parametros": par, "feriados": fer}
+    finally:
+        conn.close()
+
+
+class ParametroIn(BaseModel):
+    concepto: str
+    tarjeta: Optional[str] = None
+    desde: str
+    valor: float
+    nota: Optional[str] = None
+
+
+CONCEPTOS = ("arancel_credito", "arancel_debito", "cobro_anticipado", "plazo_credito", "plazo_debito",
+             "iva", "percepcion_iva", "retencion_iibb")
+
+
+@router.post("/tarjetas/parametros")
+def nueva_vigencia(p: ParametroIn):
+    """Un valor nuevo desde una fecha (los anteriores quedan para el pasado)."""
+    if p.concepto not in CONCEPTOS:
+        raise HTTPException(400, "Concepto desconocido")
+    if p.tarjeta and p.tarjeta not in TARJETAS:
+        raise HTTPException(400, "Tarjeta desconocida")
+    conn = _conn()
+    try:
+        with conn.cursor() as cur:
+            cur.execute("INSERT INTO tarjetas_parametros (concepto, tarjeta, desde, valor, nota) VALUES (%s,%s,%s,%s,%s) RETURNING id",
+                        (p.concepto, p.tarjeta or None, p.desde, p.valor, p.nota))
+            nid = cur.fetchone()["id"]
+        conn.commit()
+        return {"id": nid}
+    finally:
+        conn.close()
+
+
+class FeriadoIn(BaseModel):
+    fecha: str
+    nombre: Optional[str] = None
+
+
+@router.post("/tarjetas/feriados")
+def nuevo_feriado(f: FeriadoIn):
+    conn = _conn()
+    try:
+        with conn.cursor() as cur:
+            cur.execute("INSERT INTO tarjetas_feriados (fecha, nombre) VALUES (%s,%s) RETURNING id", (f.fecha, f.nombre))
+            nid = cur.fetchone()["id"]
+        conn.commit()
+        return {"id": nid}
     finally:
         conn.close()
