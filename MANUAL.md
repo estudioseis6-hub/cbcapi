@@ -975,8 +975,9 @@ Configuración de Ventas), cierre de turno de Google, Parte Diario Socios (versi
 La Bicha (previo), Bien de Bien, Obrador, CHUI, Coronado y Tavlon (Caja I3:K3, Resumen Mensual C4:F4,
 Inicio C13) y BASE Parte Diario (Clientes F1). En la Caja quedan aparte "%ME" (G, sobre ventas netas) y
 "%EFE" (H): no son de los cuatro ratios; pendiente que Emi decida su nombre.
-Pendiente (detectado el 14-12-2026): el parte diario calcula %CME sobre ventas netas (digital ÷ vn); la Caja,
-el Resumen Mensual y el CBC lo calculan sobre operaciones brutas. Unificar la base.
+Mismo criterio para todos los cálculos (Emi, 14-12-2026): todos los ratios se calculan sobre **operaciones
+brutas**. Corregido ese día el parte diario (Google, versión 24, y el del CBC), que usaba ventas netas, y las
+columnas G y H de la Caja de los 7 subdiarios (G quedó igual al %CME de K).
 Parámetros: Configuración → 4. Ventas y cajas (margen a facturar, exceso aceptado).
 - Operaciones formales = Factura B + Factura A + NC + anulaciones. Operaciones brutas = formales + Informal.
 - **%CME** = (tarjetas + Mercado Pago + transferencias + otros medios) ÷ operaciones brutas.
