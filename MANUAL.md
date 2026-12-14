@@ -669,6 +669,7 @@ entró al CBC ("Ingre. x Vtas.") tiene que coincidir con el rendido en efectivo 
 - La razón social es Entre Vías S.A. (no SRL).
 
 ## Pendiente de charlar (Emi)
+- **Emi revisa cómo quedó Configuración** (13-12-2026): la sección nueva 5. Tarjetas (tasas, plazos y feriados de Payway con vigencias) y la renumeración (6. Usuarios, 7. Sigamos configurando).
 - Devengamiento de cuentas mensuales no pagadas ni facturadas (aviso "faltan devengar cuentas mensuales").
 - Columnas F / E / I (y una cuarta) de Patrimonio Detallado (DA:DD).
 - Valuación de dólares al cierre y diferencia por tenencia.
