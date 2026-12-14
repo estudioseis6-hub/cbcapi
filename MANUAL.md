@@ -700,6 +700,13 @@ entró al CBC ("Ingre. x Vtas.") tiene que coincidir con el rendido en efectivo 
 - HECHO (14-12-2026): el cierre de turno muestra arriba, a la izquierda del control de rendición, el
   contador en vivo **"Total rendido"** (posnet y apps + efectivo + salidas de caja + propinas pagadas +
   deudores ± señas; la seña cobrada o un ingreso lo bajan). Rendido − operaciones a rendir = Sobran/Faltan.
+- CAMBIO DE PREMISA (14-12-2026, definido junto con Emi): antes "Total rendido" sumaba todo lo que
+  justifica la cajera (cobros + salidas de caja + deudores ± señas) contra las operaciones netas, y el
+  cartel decía Sobran/Faltan. Ahora cada cosa va de su lado, con tres contadores en vivo:
+  **Total a rendir** = operaciones netas − deudores por ventas − egresos + ingresos − propinas pagadas ± señas;
+  **Total rendido** = posnet y apps + efectivo en pesos + dólares;
+  **Diferencia de adición** = rendido − a rendir, con un guiño: "✓ dentro del margen" (margen configurado)
+  o "fuera del margen". Se quitó el cartel de rendición; queda solo el fiscal. Igual en Google y en el CBC.
 - HECHO (14-12-2026): en el cierre de turno, sin el nombre de la cajera no se puede cargar nada (todo
   queda apagado con el aviso "Elegí tu nombre para empezar"); el nombre se elige de la lista de
   adicionistas (Configuración en el CBC / hoja Inicio en Google), no se escribe a mano. El cajero que
