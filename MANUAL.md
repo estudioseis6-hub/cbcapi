@@ -903,7 +903,7 @@ Puente balance ↔ Tesorería (siempre visible en el cuadro de tarjetas): Tarjet
 - Valor esperado de un día de la semana = lo vendido ese día de la semana en los **últimos 3 meses corridos** ÷ **cantidad de esos días en el calendario** (no ÷ días con ventas). Así los días cerrados se corrigen solos.
 - 3 meses y no 6: en Argentina la inflación y los cambios del negocio hacen que lo viejo pierda sustancia rápido. Variante a evaluar después con números (reconstruyendo hacia atrás el error de cada una): promedio ponderado (último mes ×3, anteúltimo ×2, el anterior ×1).
 - El gráfico "Promedio por día de la semana" del tablero usa la misma ventana que la proyección.
-- Hoy el parte diario proyecta distinto (promedio de toda la historia ÷ días con ventas): sobreestima (p. ej. lunes de feriado). A corregir con este criterio.
+- (Resuelto 13-12-2026: el parte diario ya usa este criterio; antes promediaba toda la historia ÷ días con ventas y sobreestimaba.)
 
 **Presupuesto, proyección y error (para debatir):**
 - Presupuesto: se fija antes del mes y no cambia; se mide real vs presupuesto.
@@ -948,11 +948,12 @@ Parámetros: Configuración → 4. Ventas y cajas (margen a facturar, exceso ace
 
 ## 3. Tablero de ventas
 - Todo responde al **mes elegido** (abre en el mes en curso).
-- Comparaciones: mes cerrado → mes completo contra el mes anterior completo y contra el mismo mes del año anterior. **Mes en curso → del 1 a hoy contra del 1 al mismo día** de esos meses.
+- Comparaciones: mes cerrado → mes completo contra el mes anterior completo y contra el mismo mes del año anterior. **Mes en curso → del 1 al último día cargado contra del 1 al mismo día** de esos meses (un día sin cargar no es un día sin ventas).
 - Promedio por día con ventas = operaciones brutas ÷ días con ventas del mes.
 - Consumo per cápita = operaciones brutas ÷ pax.
-- **Valor esperado por día de la semana** (no depende del mes elegido) = lo vendido ese día de la semana en los **últimos 3 meses corridos hasta hoy** ÷ **cuántos días de ese tipo tuvo el calendario** (los cerrados cuentan como cero). Ejemplo: 3 lunes con ventas de 13 lunes → total de esos 3 ÷ 13.
+- **Valor esperado por día de la semana** (no depende del mes elegido) = lo vendido ese día de la semana en los **últimos 3 meses corridos hasta el último día cargado** (Configuración de Ventas: ventana_proyeccion_meses) ÷ **cuántos días de ese tipo tuvo el calendario** (los cerrados cuentan como cero). Ejemplo: 3 lunes con ventas de 13 lunes → total de esos 3 ÷ 13.
 
-## 4. Proyección del mes (acordada, falta llevarla al parte diario y al tablero)
+## 4. Proyección del mes (proyeccion.py — la usan el parte diario y el tablero, 13-12-2026)
 - Proyección = acumulado real del mes + Σ, por cada día que falta, el valor esperado de su día de la semana (sección 3).
+- En el tablero: indicador "Proyección del mes" (acumulado + esperado) y barras punteadas con el valor esperado de cada día que falta.
 - Pendiente: factor estacional por mes, feriados y vísperas, fechas especiales; foto diaria de la proyección para medir el error (la del día 1 mide el método).
