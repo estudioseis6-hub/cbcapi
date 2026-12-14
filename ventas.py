@@ -741,7 +741,7 @@ def resumen_anual(anio: int, mes: Optional[int] = None):
         total_ef = ing_ef + m["usd_pesos"]
         rendido = total_me + total_ef + m["deudores"] + m["senas"]
         me = total_me / brut if brut else 0
-        fmn = min(1, me + fe)
+        fmn = min(1, me + fe * (1 - me))   # %FCE sobre lo cobrado en efectivo
         fa = operF / brut if brut else 0
         if not brut:
             control = ""
