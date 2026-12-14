@@ -29,6 +29,7 @@
 #  - Gastos pagados con la caja del turno: Debe cuenta elegida / Haber fondo efectivo.
 # ==========================================
 import os
+import calendar
 import json
 import psycopg2
 from psycopg2.extras import RealDictCursor
@@ -673,18 +674,21 @@ MEDIOS = ("visa_c", "visa_d", "master", "maestro", "amex", "otras_tarjetas", "mp
 
 
 @router.get("/ventas/resumen_anual")
-def resumen_anual(anio: int):
+def resumen_anual(anio: int, mes: Optional[int] = None):
     """Un renglón por mes (y el total del año) con todo lo que cargaron las cajas, como la hoja
     "Resumen Mensual" del subdiario. Solo turnos cerrados (contabilizados)."""
     conn = _conn()
     try:
         with conn.cursor() as cur:
             cfg = _config(cur)
-            cur.execute("""SELECT * FROM turnos_caja WHERE estado = 'CONTABILIZADO'
-                           AND EXTRACT(YEAR FROM fecha) = %s ORDER BY fecha, caja""", (anio,))
+            # con "mes": el mismo resumen, un renglón por día de ese mes (tablero de ventas)
+            filtro_mes = " AND EXTRACT(MONTH FROM fecha) = %s" if mes else ""
+            cur.execute(f"""SELECT * FROM turnos_caja WHERE estado = 'CONTABILIZADO'
+                           AND EXTRACT(YEAR FROM fecha) = %s{filtro_mes} ORDER BY fecha, caja""", (anio, mes) if mes else (anio,))
             turnos = cur.fetchall()
-            cur.execute("""SELECT a.* FROM turnos_caja_anexos a JOIN turnos_caja t ON t.id = a.id_turno
-                           WHERE t.estado = 'CONTABILIZADO' AND EXTRACT(YEAR FROM t.fecha) = %s""", (anio,))
+            cur.execute(f"""SELECT a.* FROM turnos_caja_anexos a JOIN turnos_caja t ON t.id = a.id_turno
+                           WHERE t.estado = 'CONTABILIZADO' AND EXTRACT(YEAR FROM t.fecha) = %s{filtro_mes.replace('fecha', 't.fecha')}""",
+                        (anio, mes) if mes else (anio,))
             anexos = {}
             for a in cur.fetchall():
                 anexos.setdefault(a["id_turno"], []).append(a)
@@ -695,9 +699,13 @@ def resumen_anual(anio: int):
     margen = float(cfg.get("margen_fiscal") or 0.05)
     vacio = lambda: {k: 0.0 for k in ("fact_b", "fact_a", "nc", "anulaciones", "informal", "invit", "errores", "pax",
                                        *MEDIOS, "rinde", "gastos", "usd_cant", "usd_pesos", "deudores", "senas", "turnos")}
-    meses = {m: vacio() for m in range(1, 13)}
+    if mes:
+        dias_mes = calendar.monthrange(anio, mes)[1]
+        meses = {d: vacio() for d in range(1, dias_mes + 1)}
+    else:
+        meses = {m: vacio() for m in range(1, 13)}
     for t in turnos:
-        m = meses[t["fecha"].month]
+        m = meses[t["fecha"].day if mes else t["fecha"].month]
         ax = anexos.get(t["id"], [])
         for k in ("fact_b", "fact_a", "nc", "anulaciones", "informal", *MEDIOS):
             m[k] += float(t.get(k) or 0)
@@ -755,11 +763,16 @@ def resumen_anual(anio: int):
 
     nombres = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto",
                "septiembre", "octubre", "noviembre", "diciembre"]
-    filas = [fila(nombres[i - 1], meses[i]) for i in range(1, 13)]
     total = vacio()
     for m in meses.values():
         for k in total:
             total[k] += m[k]
+    if mes:
+        DSEM = ["lun", "mar", "mié", "jue", "vie", "sáb", "dom"]
+        filas = [{**fila(f"{DSEM[date(anio, mes, d).weekday()]} {d:02d}/{mes:02d}/{anio % 100:02d}", meses[d]),
+                  "fecha": date(anio, mes, d).isoformat()} for d in meses if meses[d]["turnos"]]
+        return {"anio": anio, "mes": mes, "dias": filas, "total": fila("TOTAL MES", total)}
+    filas = [fila(nombres[i - 1], meses[i]) for i in range(1, 13)]
     return {"anio": anio, "meses": filas, "total": fila("TOTAL AÑO", total)}
 
 
@@ -812,11 +825,14 @@ def cuadro_ventas(anio: int):
     conn = _conn()
     try:
         with conn.cursor() as cur:
-            cur.execute("""SELECT * FROM turnos_caja WHERE estado = 'CONTABILIZADO'
-                           AND EXTRACT(YEAR FROM fecha) = %s ORDER BY fecha, caja""", (anio,))
+            # con "mes": el mismo resumen, un renglón por día de ese mes (tablero de ventas)
+            filtro_mes = " AND EXTRACT(MONTH FROM fecha) = %s" if mes else ""
+            cur.execute(f"""SELECT * FROM turnos_caja WHERE estado = 'CONTABILIZADO'
+                           AND EXTRACT(YEAR FROM fecha) = %s{filtro_mes} ORDER BY fecha, caja""", (anio, mes) if mes else (anio,))
             turnos = cur.fetchall()
-            cur.execute("""SELECT a.* FROM turnos_caja_anexos a JOIN turnos_caja t ON t.id = a.id_turno
-                           WHERE t.estado = 'CONTABILIZADO' AND EXTRACT(YEAR FROM t.fecha) = %s""", (anio,))
+            cur.execute(f"""SELECT a.* FROM turnos_caja_anexos a JOIN turnos_caja t ON t.id = a.id_turno
+                           WHERE t.estado = 'CONTABILIZADO' AND EXTRACT(YEAR FROM t.fecha) = %s{filtro_mes.replace('fecha', 't.fecha')}""",
+                        (anio, mes) if mes else (anio,))
             anexos = {}
             for a in cur.fetchall():
                 anexos.setdefault(a["id_turno"], []).append(a)
