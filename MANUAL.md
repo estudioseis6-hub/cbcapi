@@ -965,8 +965,8 @@ Parámetros: Configuración → 5. Tarjetas (tabla `tarjetas_parametros`, cada v
 | | Sigla | Nombre |
 |---|---|---|
 | a | **%CME** | cobrado con medios electrónicos |
-| b | **%FCE** | formalización configurada para cobros en efectivo (parámetro de Configuración / Inicio J13) |
-| c | **%FMN** | formalización mínima necesaria = mín(100%, %CME + %FCE) |
+| b | **%FCE** | formalización configurada para cobros en efectivo: qué parte de lo cobrado en efectivo se factura (Configuración / Inicio J13; 5% en todas las empresas desde el 14-12-2026) |
+| c | **%FMN** | formalización mínima necesaria = mín(100%, %CME + %FCE × (1 − %CME)) |
 | d | **%FAL** | formalización alcanzada |
 Formato: tres letras, sin puntos, en mayúscula (%FAL y no %FA, para no confundirlo con Factura A).
 Las letras a_ b_ c_ d_ se mantienen delante en el parte diario y el cierre de turno.
@@ -981,7 +981,7 @@ columnas G y H de la Caja de los 7 subdiarios (G quedó igual al %CME de K).
 Parámetros: Configuración → 4. Ventas y cajas (margen a facturar, exceso aceptado).
 - Operaciones formales = Factura B + Factura A + NC + anulaciones. Operaciones brutas = formales + Informal.
 - **%CME** = (tarjetas + Mercado Pago + transferencias + otros medios) ÷ operaciones brutas.
-- **%FMN** = mínimo entre 100% y (%CME + %FCE).
+- **%FMN** = mínimo entre 100% y (%CME + %FCE × (1 − %CME)). Cambio del 14-12-2026 (decidido con Emi): antes era %CME + %FCE, o sea el %FCE se sumaba sobre el total; ahora se aplica sobre lo cobrado en efectivo, como dice su nombre. En las planillas se escribe %CME × (1 − %FCE) + %FCE, que es lo mismo. Ejemplo: brutas 1.000.000, %CME 60%, %FCE 5% → %FMN 62% (se factura el 5% de los 400.000 en efectivo).
 - **%FAL** = formales ÷ operaciones brutas.
 - **Control**: si %FAL < %FMN → "Fisc. Insuf." (o "AVISAR a ADM" si la falta supera el exceso aceptado); si %FAL − %FMN > exceso aceptado → "Fisc. Exe."; si no → "Fiscal OK".
 
