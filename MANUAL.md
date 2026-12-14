@@ -961,14 +961,21 @@ Parámetros: Configuración → 5. Tarjetas (tabla `tarjetas_parametros`, cada v
 
 ## 2. Formalización (ratios del subdiario)
 **Regla (Emi, 14-12-2026): los ratios de formalización se llaman igual en todas las pantallas y planillas**
-(CBC, cierre de turno, parte diario, subdiarios de Google, bases y gráficos). Siglas en revisión: ver
-"Nombres de los ratios" más abajo cuando se definan.
+(CBC, cierre de turno, parte diario, subdiarios de Google, bases y gráficos). Siglas definidas:
+| | Sigla | Nombre |
+|---|---|---|
+| a | **%CME** | cobrado con medios electrónicos |
+| b | **%FCE** | formalización configurada para cobros en efectivo (parámetro de Configuración / Inicio J13) |
+| c | **%FMN** | formalización mínima necesaria = mín(100%, %CME + %FCE) |
+| d | **%FAL** | formalización alcanzada |
+Formato: tres letras, sin puntos, en mayúscula (%FAL y no %FA, para no confundirlo con Factura A).
+Las letras a_ b_ c_ d_ se mantienen delante en el parte diario y el cierre de turno.
 Parámetros: Configuración → 4. Ventas y cajas (margen a facturar, exceso aceptado).
 - Operaciones formales = Factura B + Factura A + NC + anulaciones. Operaciones brutas = formales + Informal.
-- **% medios electrónicos** = (tarjetas + Mercado Pago + transferencias + otros medios) ÷ operaciones brutas.
-- **% formal mínimo** = mínimo entre 100% y (% medios electrónicos + margen a facturar).
-- **% formal** = formales ÷ operaciones brutas.
-- **Control**: si % formal < mínimo → "Fisc. Insuf." (o "AVISAR a ADM" si la falta supera el exceso aceptado); si % formal − mínimo > exceso aceptado → "Fisc. Exe."; si no → "Fiscal OK".
+- **%CME** = (tarjetas + Mercado Pago + transferencias + otros medios) ÷ operaciones brutas.
+- **%FMN** = mínimo entre 100% y (%CME + %FCE).
+- **%FAL** = formales ÷ operaciones brutas.
+- **Control**: si %FAL < %FMN → "Fisc. Insuf." (o "AVISAR a ADM" si la falta supera el exceso aceptado); si %FAL − %FMN > exceso aceptado → "Fisc. Exe."; si no → "Fiscal OK".
 
 ## 3. Tablero de ventas
 - Todo responde al **mes elegido** (abre en el mes en curso).
