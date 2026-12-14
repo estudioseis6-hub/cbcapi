@@ -704,6 +704,11 @@ entró al CBC ("Ingre. x Vtas.") tiene que coincidir con el rendido en efectivo 
   queda apagado con el aviso "Elegí tu nombre para empezar"); el nombre se elige de la lista de
   adicionistas (Configuración en el CBC / hoja Inicio en Google), no se escribe a mano. El cajero que
   entra con su usuario del CBC ya tiene el nombre puesto.
+- CAMBIO DE PREMISA (14-12-2026, definido junto con Emi): antes cada cajera tenía su usuario y clave y
+  el nombre quedaba fijo; ahora el CBC usa un usuario por caja (rol Cajera, sin nombre: "Caja
+  compartida"), siempre abierto en la PC de la caja, y la cajera elige su nombre de la lista al cerrar,
+  como en los POS (Fudo, Maxirest). No se le pide a ningún trabajador un mail personal. Un usuario de
+  cajera con nombre asignado sigue funcionando (nombre fijo). Posible mejora futura: PIN de 4 números.
 - Cierre de turno en Google (paso previo al CBC, 14-12-2026): la pantalla del CBC corre dentro de cada
   "Subdiario Ventas [cliente] previo" (Apps Script vinculado: CierreTurno.gs + Index.html, que carga
   cbcfront/public/subdiario/cierre-turno.js) y escribe en Caja/Anexos + hoja oculta "Cierres".

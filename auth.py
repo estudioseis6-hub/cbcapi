@@ -409,8 +409,7 @@ def _validar(d: UsuarioIn):
     for a in _accesos_pedidos(d, None):
         if a.rol not in ROLES_EMPRESA:
             raise HTTPException(400, "Rol inválido para una empresa.")
-        if a.rol == "CAJERO" and not (a.cajero or "").strip():
-            raise HTTPException(400, "Para un cajero, elegí su nombre de la lista de cajeros.")
+        # CAJERO sin nombre = usuario de la caja (compartido): la cajera elige su nombre al cerrar el turno
 
 
 def _accesos_pedidos(d: UsuarioIn, empresa: Optional[int]) -> list:
