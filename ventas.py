@@ -623,7 +623,15 @@ def ver_config():
     conn = _conn()
     try:
         with conn.cursor() as cur:
-            return _config(cur)
+            cfg = dict(_config(cur))
+            try:   # nombre de la empresa, para mostrarlo en el cierre de turno
+                cur.execute("SELECT nombre FROM empresas WHERE id = current_setting('app.empresa', true)::int")
+                r = cur.fetchone()
+                if r:
+                    cfg["empresa"] = r["nombre"] if isinstance(r, dict) else r[0]
+            except Exception:
+                conn.rollback()
+            return cfg
     finally:
         conn.close()
 
