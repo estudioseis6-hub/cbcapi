@@ -697,6 +697,14 @@ entró al CBC ("Ingre. x Vtas.") tiene que coincidir con el rendido en efectivo 
   el banco la liquida (Payway / Getnet la muestran aparte de las operaciones).
 - IIBB: el CBC no lo registra todavía (Google: 3% del facturado neto de IVA). Definir si va en el
   asiento de cada turno o en un asiento mensual.
+- Cierre de turno (pedido de Emi, 14-12-2026, para el cierre definitivo del CBC): mostrar la línea
+  **"Total rendido"** (posnet y apps + efectivo + salidas de caja + propinas pagadas + deudores ± señas),
+  a la vista frente a "Total operaciones (dinero) a rendir". Hoy la pantalla solo muestra el cartel
+  "Sobran / Faltan $ x" y el total de cada bloque, pero no el total rendido que lo explica.
+- Cierre de turno en Google (paso previo al CBC, 14-12-2026): la pantalla del CBC corre dentro de cada
+  "Subdiario Ventas [cliente] previo" (Apps Script vinculado: CierreTurno.gs + Index.html, que carga
+  cbcfront/public/subdiario/cierre-turno.js) y escribe en Caja/Anexos + hoja oculta "Cierres".
+  Piloto: La Bicha. Lo que se cambie en Ventas.jsx hay que recompilarlo en cierre-turno.js.
 
 ## Criterio de diseño: guardado explícito, no automático
 Ningún campo editable debería guardar solo al perder el foco (`onBlur`) — regla: **solo Enter
