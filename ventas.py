@@ -78,6 +78,7 @@ _CONFIG_DEFAULT = {
     "margen_rendicion": "100",   # $ de diferencia de adicion aceptada (Inicio J21 del subdiario)
     "maf": "0.05",               # margen a facturar sobre medios electronicos (Inicio J13)
     "margen_fiscal": "0.05",     # exceso de facturacion aceptado (Inicio J15)
+    "ventana_proyeccion_meses": "3",  # meses corridos para el valor esperado por día de la semana (proyección)
     "fondo_efectivo": None,   # cada empresa elige sus fondos (Configuración de Ventas)
     "fondo_usd": None,   # cada empresa elige sus fondos (Configuración de Ventas)
     "fondo_mp": None,   # cada empresa elige sus fondos (Configuración de Ventas)

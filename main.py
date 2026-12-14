@@ -83,6 +83,9 @@ app.include_router(ventas_router)
 from tarjetas import router as tarjetas_router, asegurar_esquema as _tarjetas_esquema
 app.include_router(tarjetas_router)
 
+from proyeccion import router as proyeccion_router
+app.include_router(proyeccion_router)
+
 @app.on_event("startup")
 def _esquema_tarjetas():
     try:

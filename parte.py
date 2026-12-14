@@ -66,7 +66,7 @@ def _turnos(id_empresa):
         conn = db.conectar()
         try:
             with conn.cursor() as cur:
-                cur.execute("SELECT clave, valor FROM ventas_config WHERE clave IN ('ifq', 'maf')")
+                cur.execute("SELECT clave, valor FROM ventas_config WHERE clave IN ('ifq', 'maf', 'ventana_proyeccion_meses')")
                 cfg = {r["clave"]: _n(r["valor"]) for r in cur.fetchall()}
                 cur.execute("SELECT * FROM turnos_caja WHERE estado = 'CONTABILIZADO' ORDER BY fecha, caja")
                 turnos = cur.fetchall()
@@ -109,7 +109,7 @@ def _turnos(id_empresa):
             "digital": digital, "efectivo": efectivo, "deudores": deudores, "senas": senas,
             "rendido": rendido, "dif": rendido - vn,
         })
-    return filas, cfg.get("ifq", 0), cfg.get("maf", 0)
+    return filas, cfg.get("ifq", 0), cfg.get("maf", 0), int(cfg.get("ventana_proyeccion_meses") or 3)
 
 
 def _suma(arr):
@@ -120,7 +120,7 @@ def _suma(arr):
     return s
 
 
-def _parte_empresa(nombre, rows, ifi, margen, pedido):
+def _parte_empresa(nombre, rows, ifi, margen, pedido, meses_proy=3):
     fechas = sorted({x["f"] for x in rows})
     ultimo = fechas[-1]
     ult, modo_mes, pedido_sin_datos = ultimo, False, ""
@@ -158,13 +158,11 @@ def _parte_empresa(nombre, rows, ifi, margen, pedido):
     y, mo, dd = map(int, ult.split("-"))
     fin_mes = calendar.monthrange(y, mo)[1]
     mes_sum = _suma(mes)
-    proy = {}
-    for k in ("operF", "operI", "desc", "err", "vn"):
-        gen, tot = prom(k, None), mes_sum[k]
-        for d2 in range(dd + 1, fin_mes + 1):
-            dw = (date(y, mo, d2).weekday() + 1) % 7
-            tot += prom(k, dw) if any(_dow(kk) == dw for kk in dias_venta) else gen
-        proy[k] = tot
+    # Proyección: un solo cálculo para todo el CBC (proyeccion.py; MANUAL "Fórmulas del CBC" §4)
+    import proyeccion
+    pr = proyeccion.proyectar({k: v for k, v in por_dia.items() if k <= ult}, ult, meses_proy,
+                              ("operF", "operI", "desc", "err", "vn"))
+    proy = pr["total"]
     tur = {}
     for x in mes:
         t = (x["turno"] or "").strip() or "Sin turno"
@@ -194,9 +192,9 @@ def parte(request: Request, sel: str = ""):
         pedidos = {}
     out = []
     for id_empresa, nombre in _empresas_de(request):
-        rows, ifi, margen = _turnos(id_empresa)
+        rows, ifi, margen, meses_proy = _turnos(id_empresa)
         if rows:
-            out.append(_parte_empresa(nombre, rows, ifi, margen, str(pedidos.get(nombre, ""))))
+            out.append(_parte_empresa(nombre, rows, ifi, margen, str(pedidos.get(nombre, "")), meses_proy))
     if not out:
         return {"error": "Todavía no hay turnos cerrados para mostrar."}
     return {"clientes": out}
