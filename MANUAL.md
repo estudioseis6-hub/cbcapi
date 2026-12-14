@@ -918,3 +918,40 @@ Puente balance ↔ Tesorería (siempre visible en el cuadro de tarjetas): Tarjet
 - Aumentos de precio: en general cada 3 o 4 meses según inflación; el promedio de 3 meses los absorbe en parte (tema a mejorar).
 - **Cubiertos (pax) mensuales: el único indicador que mide de verdad el aumento de actividad** (los pesos mezclan precio y volumen). Dato clave y poco usado: hay que cargarlo siempre.
 - En Configuración de cada empresa, una persona podrá agregar lo particular (día de cierre, fechas especiales propias, temporadas).
+
+# FÓRMULAS DEL CBC
+> Regla (13-12-2026): toda fórmula del sistema está escrita acá, en castellano y con un ejemplo. **Ninguna fórmula cambia en el código sin cambiar acá en el mismo momento.** Los números que una persona puede querer cambiar (tasas, plazos, márgenes) no viven en el código: están en Configuración, con fecha de vigencia.
+
+## 1. Tarjetas (Payway) — desde el cierre de turno
+Parámetros: Configuración → 5. Tarjetas (tabla `tarjetas_parametros`, cada valor con "vigente desde"; feriados en `tarjetas_feriados`). Se usa el valor vigente a la **fecha de venta**.
+- **Presentación** = día hábil siguiente al turno (sin sábados, domingos ni feriados).
+- **Fecha de acreditación** = presentación + plazo en días hábiles (crédito y débito tienen su plazo; si son iguales van en una sola fila; si no, una fila para débito y propinas y otra para crédito).
+- **Arancel** = crédito × arancel crédito de la tarjeta + débito × arancel débito de la tarjeta. Las propinas no pagan arancel.
+- **Cobro anticipado** = (crédito + débito) × tasa de cobro anticipado vigente.
+- **IVA** = 21% × (arancel + cobro anticipado).
+- **Percepción IVA** = 3% × (arancel + cobro anticipado).
+- **Retención IIBB** = 2,5% × (crédito + débito − arancel − cobro anticipado − IVA − percepción).
+- **Neto calculado** = crédito + débito + propinas − arancel − cobro anticipado − IVA − percepción − retención IIBB.
+- Ejemplo: Visa crédito 1.000 sin cobro anticipado → arancel 20,00; IVA 4,20; percepción 0,60; IIBB 2,5% × (1.000 − 20 − 4,20 − 0,60) = 24,38; neto 950,82.
+- Establecimientos: 161 Visa, 211 Master/Maestro, 203 Amex.
+- **Confirmación con el banco**: cada acreditación de Payway se asigna a las ventas de esa tarjeta cuya fecha de acreditación calculada coincide (o la más cercana sin asignar, hasta 4 días); si hay varias ventas, el importe se reparte en proporción al neto calculado. **Diferencia** = banco − neto calculado.
+- **Planilla de tarjetas** (por mes de venta): Liquidación bruta = presentado de lo liquidado en el mes; Tarjetas pendientes = presentado de lo que al cierre del mes no se liquidó; Aranceles devengados a descontar = −(arancel + cobro anticipado) de lo pendiente. Los aranceles se devengan en el mes de venta; deducciones impositivas, neto y confirmación, en el mes en que se liquida.
+
+## 2. Formalización (ratios del subdiario)
+Parámetros: Configuración → 4. Ventas y cajas (margen a facturar, exceso aceptado).
+- Operaciones formales = Factura B + Factura A + NC + anulaciones. Operaciones brutas = formales + Informal.
+- **% medios electrónicos** = (tarjetas + Mercado Pago + transferencias + otros medios) ÷ operaciones brutas.
+- **% formal mínimo** = mínimo entre 100% y (% medios electrónicos + margen a facturar).
+- **% formal** = formales ÷ operaciones brutas.
+- **Control**: si % formal < mínimo → "Fisc. Insuf." (o "AVISAR a ADM" si la falta supera el exceso aceptado); si % formal − mínimo > exceso aceptado → "Fisc. Exe."; si no → "Fiscal OK".
+
+## 3. Tablero de ventas
+- Todo responde al **mes elegido** (abre en el mes en curso).
+- Comparaciones: mes cerrado → mes completo contra el mes anterior completo y contra el mismo mes del año anterior. **Mes en curso → del 1 a hoy contra del 1 al mismo día** de esos meses.
+- Promedio por día con ventas = operaciones brutas ÷ días con ventas del mes.
+- Consumo per cápita = operaciones brutas ÷ pax.
+- **Valor esperado por día de la semana** (no depende del mes elegido) = lo vendido ese día de la semana en los **últimos 3 meses corridos hasta hoy** ÷ **cuántos días de ese tipo tuvo el calendario** (los cerrados cuentan como cero). Ejemplo: 3 lunes con ventas de 13 lunes → total de esos 3 ÷ 13.
+
+## 4. Proyección del mes (acordada, falta llevarla al parte diario y al tablero)
+- Proyección = acumulado real del mes + Σ, por cada día que falta, el valor esperado de su día de la semana (sección 3).
+- Pendiente: factor estacional por mes, feriados y vísperas, fechas especiales; foto diaria de la proyección para medir el error (la del día 1 mide el método).
