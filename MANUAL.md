@@ -960,6 +960,9 @@ Parámetros: Configuración → 5. Tarjetas (tabla `tarjetas_parametros`, cada v
 - **Planilla de tarjetas** (por mes de venta): Liquidación bruta = presentado de lo liquidado en el mes; Tarjetas pendientes = presentado de lo que al cierre del mes no se liquidó; Aranceles devengados a descontar = −(arancel + cobro anticipado) de lo pendiente. Los aranceles se devengan en el mes de venta; deducciones impositivas, neto y confirmación, en el mes en que se liquida.
 
 ## 2. Formalización (ratios del subdiario)
+**Regla (Emi, 14-12-2026): los ratios de formalización se llaman igual en todas las pantallas y planillas**
+(CBC, cierre de turno, parte diario, subdiarios de Google, bases y gráficos). Siglas en revisión: ver
+"Nombres de los ratios" más abajo cuando se definan.
 Parámetros: Configuración → 4. Ventas y cajas (margen a facturar, exceso aceptado).
 - Operaciones formales = Factura B + Factura A + NC + anulaciones. Operaciones brutas = formales + Informal.
 - **% medios electrónicos** = (tarjetas + Mercado Pago + transferencias + otros medios) ÷ operaciones brutas.
