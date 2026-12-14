@@ -700,6 +700,10 @@ entró al CBC ("Ingre. x Vtas.") tiene que coincidir con el rendido en efectivo 
 - HECHO (14-12-2026): el cierre de turno muestra arriba, a la izquierda del control de rendición, el
   contador en vivo **"Total rendido"** (posnet y apps + efectivo + salidas de caja + propinas pagadas +
   deudores ± señas; la seña cobrada o un ingreso lo bajan). Rendido − operaciones a rendir = Sobran/Faltan.
+- HECHO (14-12-2026): en el cierre de turno, sin el nombre de la cajera no se puede cargar nada (todo
+  queda apagado con el aviso "Elegí tu nombre para empezar"); el nombre se elige de la lista de
+  adicionistas (Configuración en el CBC / hoja Inicio en Google), no se escribe a mano. El cajero que
+  entra con su usuario del CBC ya tiene el nombre puesto.
 - Cierre de turno en Google (paso previo al CBC, 14-12-2026): la pantalla del CBC corre dentro de cada
   "Subdiario Ventas [cliente] previo" (Apps Script vinculado: CierreTurno.gs + Index.html, que carga
   cbcfront/public/subdiario/cierre-turno.js) y escribe en Caja/Anexos + hoja oculta "Cierres".
