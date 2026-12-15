@@ -1066,3 +1066,15 @@ Parámetros: Configuración → 4. Ventas y cajas (margen a facturar, exceso ace
 - **Ventas detalladas por día**: la guía de control del estudio, "nuestra plataforma donde está todo". Lo declarado en cada cierre de turno, un renglón por día, con las 44 columnas y el orden del Resumen mensual del subdiario (mismos cálculos). Se elige el mes (abre en el mes en curso). Se irá ampliando.
 - **Ventas: gráficos y ratios**: lo general, para socios: indicadores, operaciones brutas por día con proyección, últimos 12 meses. Tipo diapositivas/resúmenes. Todos los bloques del mismo ancho, gráficos a tamaño real.
 - Lección (14-12-2026): las tablas con datos se traen del diseño aprobado (subdiario), no se inventan columnas.
+
+## Links activos (los únicos que se usan) — actualizado 15-12-2026
+
+| Para quién | Qué | Link |
+|---|---|---|
+| Cajera La Bicha | Cierre de turno | https://cbcfront.vercel.app/cierre/labicha/ |
+| Cajera Coronado | Cierre de turno | https://cbcfront.vercel.app/cierre/coronado/ |
+| Socios | Parte diario | https://cbcfront.vercel.app/parte/?k=CLAVE (cada socio tiene su clave) |
+| Estudio y administración | CBC | https://cbcfront.vercel.app |
+
+Los links que empiezan con script.google.com son el motor de cada pantalla: siguen andando, pero no se
+reparten. Cuando se sume un cliente al cierre de turno, se agrega su fila acá.
