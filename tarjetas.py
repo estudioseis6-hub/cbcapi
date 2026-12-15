@@ -251,10 +251,10 @@ def _crear_cuentas(cur):
         cur.execute("UPDATE plan_de_cuentas SET activo = false WHERE id = %s", (com["id"],))
 
 
-def lineas_devengamiento(cur, t, etiqueta):
+def lineas_devengamiento(cur, t, etiqueta, P=None):
     """Líneas del devengamiento de un turno: por tarjeta, Debe Aranceles Normales (arancel) y
     Debe Aranceles por Pagos Anticipados (cobro anticipado) / Haber Aranceles devengados a descontar."""
-    P = leer_parametros(cur)
+    P = P or leer_parametros(cur)
     por_tj = {}
     for r in filas_desde_turnos([t], P):
         a = por_tj.setdefault(r["tj"], [0.0, 0.0])
@@ -274,12 +274,16 @@ def lineas_devengamiento(cur, t, etiqueta):
     return lineas
 
 
-def _insertar_lineas(cur, id_asiento, lineas):
+def _insertar_lineas(cur, id_asiento, lineas, ids=None):
     for cuenta, d, h, desc in lineas:
-        cur.execute("SELECT id FROM plan_de_cuentas WHERE nombre = %s", (cuenta,))
-        f = cur.fetchone()
+        if ids and cuenta in ids:
+            idc = ids[cuenta]
+        else:
+            cur.execute("SELECT id FROM plan_de_cuentas WHERE nombre = %s", (cuenta,))
+            f = cur.fetchone()
+            idc = f["id"] if f else None
         cur.execute("""INSERT INTO asiento_lineas (id_asiento, cuenta_patrimonial, id_cuenta, debe, haber, descripcion)
-                       VALUES (%s,%s,%s,%s,%s,%s)""", (id_asiento, cuenta, f["id"] if f else None, d, h, desc))
+                       VALUES (%s,%s,%s,%s,%s,%s)""", (id_asiento, cuenta, idc, d, h, desc))
 
 
 # ---------------------------------------------------------------- esquema
@@ -475,33 +479,47 @@ def nuevo_feriado(f: FeriadoIn):
 
 # ---------------------------------------------------------------- devengamiento de turnos ya cerrados
 @router.post("/tarjetas/devengar_turnos")
-def devengar_turnos():
+def devengar_turnos(rehacer: bool = False):
     """Agrega el devengamiento de aranceles al asiento de cada turno contabilizado que todavía
-    no lo tiene (los cerrados antes del 14-12-2026). No duplica: si el asiento ya lo tiene, lo saltea."""
+    no lo tiene (los cerrados antes del 14-12-2026). No duplica: si el asiento ya lo tiene, lo saltea.
+    rehacer=true: borra el devengamiento de todos los turnos y lo vuelve a armar.
+    Un candado impide que corran dos a la vez."""
     conn = _conn()
     try:
         with conn.cursor() as cur:
-            cur.execute("SELECT id FROM plan_de_cuentas WHERE nombre = %s", (CTA_A_DESCONTAR,))
-            reg = cur.fetchone()
-            if not reg:
-                raise HTTPException(500, "Falta la cuenta Aranceles devengados a descontar")
+            cur.execute("SELECT pg_try_advisory_xact_lock(7340021) AS ok")
+            if not cur.fetchone()["ok"]:
+                raise HTTPException(409, "Ya se está devengando; esperá a que termine.")
+            cur.execute("SELECT id, nombre FROM plan_de_cuentas WHERE nombre IN (%s, %s, %s)",
+                        (CTA_NORMALES, CTA_ANTICIPADOS, CTA_A_DESCONTAR))
+            ids = {r["nombre"]: r["id"] for r in cur.fetchall()}
+            if len(ids) < 3:
+                raise HTTPException(500, "Faltan las cuentas de aranceles en el plan")
+            borradas = 0
+            if rehacer:
+                cur.execute("""DELETE FROM asiento_lineas al USING turnos_caja t
+                               WHERE al.id_asiento = t.id_asiento AND al.id_cuenta = ANY(%s)""",
+                            (list(ids.values()),))
+                borradas = cur.rowcount
             cur.execute("""SELECT t.* FROM turnos_caja t
                            WHERE t.estado = 'CONTABILIZADO' AND t.id_asiento IS NOT NULL
                              AND NOT EXISTS (SELECT 1 FROM asiento_lineas al
                                              WHERE al.id_asiento = t.id_asiento AND al.id_cuenta = %s)
-                           ORDER BY t.fecha, t.caja""", (reg["id"],))
+                           ORDER BY t.fecha, t.caja""", (ids[CTA_A_DESCONTAR],))
             turnos = cur.fetchall()
+            P = leer_parametros(cur)
             hechos, normales, anticipados = 0, 0.0, 0.0
             for t in turnos:
                 etiqueta = f"Turno {t['fecha']} caja {t['caja']} ({t.get('turno') or ''})"
-                lineas = lineas_devengamiento(cur, t, etiqueta)
+                lineas = lineas_devengamiento(cur, t, etiqueta, P)
                 if not lineas:
                     continue
-                _insertar_lineas(cur, t["id_asiento"], lineas)
+                _insertar_lineas(cur, t["id_asiento"], lineas, ids)
                 hechos += 1
                 normales += sum(l[1] for l in lineas if l[0] == CTA_NORMALES)
                 anticipados += sum(l[1] for l in lineas if l[0] == CTA_ANTICIPADOS)
         conn.commit()
-        return {"turnos": hechos, "aranceles_normales": _r(normales), "aranceles_pagos_anticipados": _r(anticipados)}
+        return {"lineas_borradas": borradas, "turnos": hechos, "aranceles_normales": _r(normales),
+                "aranceles_pagos_anticipados": _r(anticipados)}
     finally:
         conn.close()
