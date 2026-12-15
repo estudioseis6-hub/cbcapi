@@ -699,7 +699,7 @@ entró al CBC ("Ingre. x Vtas.") tiene que coincidir con el rendido en efectivo 
 
 ## Comparación CBC nuevo vs balance de Emi — dónde quedamos (15-12-2026)
 - Hecho: ventas nov-25 (iguales), propinas en asientos de nov/dic-25, dólares, liquidaciones finales, sueldos de oficina (provisorio en Sueldos), devengados del 6/12 revisados (musicalización pagada en USD, honorarios del estudio jul-26 aplicados, alquiler oficina pagado en USD, redes OK como en el balance, UTHGRA OK). Honorarios Chef y Asesores quedan en gastos operativos (Emi prefiere una sola cuenta).
-- **Pregunta abierta para retomar:** cuenta "Prestamos" del CBC viejo, no migrada: 30/04/2026 Joaco3D devolución préstamo Mecha 987.500 y Garcia Castellanos Ines devolución préstamo Mecha 1.296.000; 31/12/2025 devolución Kitchenaid 71.812. En el balance de Emi están como gasto en no habituales: ¿gasto extraordinario o cancelación de una deuda con Mecha?
+- Cuenta "Prestamos" del CBC viejo (no migrada), definido con Emi 15-12-2026: no fueron préstamos (fondos de Mecha devueltos el mismo día). Cargados: 30/04/2026 Garcia Castellanos Ines 1.296.000 en Honorarios Gestores Extraord. (equivalente a "Honorarios jurídicos y Gestorías Extraordinarias" del balance); 30/04/2026 Joaco3D 987.500 en Repar. y Mant. Habituales; 31/12/2025 devolución Kitchenaid 71.812 en Equipamiento Gastronómico Extraordinario.
 - Siguen en la lista: resto de no habituales (dic-25, feb, mar, may, ago, sep-26), INA feb/mar-26 del balance, IVA/INA según ARCA (faltan archivos), Ingresos Brutos, comisiones de tarjetas, sueldos (mes de imputación y aguinaldo jun-26), cursos de manipulación, gastos bancarios dic/ene, clasificación dentro de mercadería.
 
 ## Liquidaciones finales que faltaban en la migración (15-12-2026)
