@@ -771,6 +771,10 @@ entró al CBC ("Ingre. x Vtas.") tiene que coincidir con el rendido en efectivo 
 - Cierre de turno en Google: la app web se ejecuta como estudioseis.6 ("Ejecutar como: Yo"), por eso la
   hoja Caja de los previos está toda protegida y la pantalla igual escribe. Correcciones: con "Reabrir
   turno" (15-12-2026).
+- Anular turno (15-12-2026): botón "Anular turno (estudio / administración)" en un turno en borrador (o reabierto).
+  Pide motivo, borra la fila de la Caja, sus renglones de Anexos y el registro de Cierres, y deja constancia en la
+  hoja oculta "Anulaciones" (motivo, usuario, fecha y los datos del turno). En el CBC: POST /ventas/turnos/{id}/anular,
+  que anula el asiento si estaba cerrado y guarda el turno en turnos_caja_anulados antes de borrarlo.
 
 ## Criterio de diseño: guardado explícito, no automático
 Ningún campo editable debería guardar solo al perder el foco (`onBlur`) — regla: **solo Enter
