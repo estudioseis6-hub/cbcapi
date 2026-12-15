@@ -137,6 +137,10 @@ def asegurar_esquema():
                 ALTER TABLE turnos_caja_anexos ADD COLUMN IF NOT EXISTS id_cashflow_existente int;
                 ALTER TABLE turnos_caja ADD COLUMN IF NOT EXISTS arqueo jsonb;
                 CREATE TABLE IF NOT EXISTS ventas_config (clave text PRIMARY KEY, valor text);
+                CREATE TABLE IF NOT EXISTS turnos_caja_anulados (
+                    id serial PRIMARY KEY, fecha date, caja int, motivo text,
+                    datos jsonb, anulado timestamp DEFAULT now()
+                );
                 ALTER TABLE plan_de_cuentas ADD COLUMN IF NOT EXISTS codigo_interno text;
             """)
             for k, v in _CONFIG_DEFAULT.items():
@@ -578,6 +582,32 @@ def reabrir_turno(id_turno: int, r: ReabrirIn):
     try:
         with conn.cursor() as cur:
             _reabrir(cur, id_turno, r.motivo)
+        conn.commit()
+        return {"ok": True}
+    finally:
+        conn.close()
+
+
+@router.post("/ventas/turnos/{id_turno}/anular")
+def anular_turno(id_turno: int, r: ReabrirIn):
+    """Anula un turno (p. ej. una prueba o un día equivocado): si estaba cerrado anula su asiento,
+    guarda el turno y el motivo en turnos_caja_anulados y lo borra, dejando el día como turno nuevo."""
+    if not (r.motivo or "").strip():
+        raise HTTPException(400, "Indicá el motivo de la anulación")
+    conn = _conn()
+    try:
+        with conn.cursor() as cur:
+            _reabrir(cur, id_turno, "Turno anulado: " + r.motivo)
+            cur.execute("SELECT * FROM turnos_caja WHERE id = %s", (id_turno,))
+            t = cur.fetchone()
+            if not t:
+                raise HTTPException(404, "Turno inexistente")
+            cur.execute("SELECT * FROM turnos_caja_anexos WHERE id_turno = %s", (id_turno,))
+            anexos = cur.fetchall()
+            datos = json.dumps({"turno": t, "anexos": anexos}, default=str)
+            cur.execute("INSERT INTO turnos_caja_anulados (fecha, caja, motivo, datos) VALUES (%s,%s,%s,%s)",
+                        (t["fecha"], t["caja"], r.motivo, datos))
+            cur.execute("DELETE FROM turnos_caja WHERE id = %s", (id_turno,))
         conn.commit()
         return {"ok": True}
     finally:
