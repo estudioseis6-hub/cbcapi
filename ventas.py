@@ -837,14 +837,11 @@ def cuadro_ventas(anio: int):
     conn = _conn()
     try:
         with conn.cursor() as cur:
-            # con "mes": el mismo resumen, un renglón por día de ese mes (tablero de ventas)
-            filtro_mes = " AND EXTRACT(MONTH FROM fecha) = %s" if mes else ""
-            cur.execute(f"""SELECT * FROM turnos_caja WHERE estado = 'CONTABILIZADO'
-                           AND EXTRACT(YEAR FROM fecha) = %s{filtro_mes} ORDER BY fecha, caja""", (anio, mes) if mes else (anio,))
+            cur.execute("""SELECT * FROM turnos_caja WHERE estado = 'CONTABILIZADO'
+                           AND EXTRACT(YEAR FROM fecha) = %s ORDER BY fecha, caja""", (anio,))
             turnos = cur.fetchall()
-            cur.execute(f"""SELECT a.* FROM turnos_caja_anexos a JOIN turnos_caja t ON t.id = a.id_turno
-                           WHERE t.estado = 'CONTABILIZADO' AND EXTRACT(YEAR FROM t.fecha) = %s{filtro_mes.replace('fecha', 't.fecha')}""",
-                        (anio, mes) if mes else (anio,))
+            cur.execute("""SELECT a.* FROM turnos_caja_anexos a JOIN turnos_caja t ON t.id = a.id_turno
+                           WHERE t.estado = 'CONTABILIZADO' AND EXTRACT(YEAR FROM t.fecha) = %s""", (anio,))
             anexos = {}
             for a in cur.fetchall():
                 anexos.setdefault(a["id_turno"], []).append(a)
