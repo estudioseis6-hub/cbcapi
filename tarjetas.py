@@ -548,7 +548,7 @@ def devengar_turnos(rehacer: bool = False):
 #   Diferencia (banco − neto calculado) → Diferencias de liquidación a conciliar
 # Resultado igual al asiento de liquidación completo del MANUAL.
 @router.post("/tarjetas/liquidar_migradas")
-def liquidar_migradas(rehacer: bool = False):
+def liquidar_migradas(rehacer: bool = False, solo_borrar: bool = False):
     conn = _conn()
     try:
         with conn.cursor() as cur:
@@ -562,13 +562,16 @@ def liquidar_migradas(rehacer: bool = False):
             if falta:
                 raise HTTPException(500, f"Faltan cuentas: {', '.join(falta)}")
             borrados = 0
-            if rehacer:
+            if rehacer or solo_borrar:
                 cur.execute("SELECT id FROM asientos WHERE tipo_origen = 'LIQUIDACION_TARJETAS'")
                 viejos = [r["id"] for r in cur.fetchall()]
                 if viejos:
                     cur.execute("DELETE FROM asiento_lineas WHERE id_asiento = ANY(%s)", (viejos,))
                     cur.execute("DELETE FROM asientos WHERE id = ANY(%s)", (viejos,))
                 borrados = len(viejos)
+            if solo_borrar:
+                conn.commit()
+                return {"asientos_borrados": borrados}
             cur.execute("SELECT descripcion FROM asientos WHERE tipo_origen = 'LIQUIDACION_TARJETAS' AND anulado = false")
             hechas = {d["descripcion"].split("[acr ")[-1].rstrip("]") for d in cur.fetchall() if "[acr " in (d["descripcion"] or "")}
             cur.execute("""SELECT fecha, visa_c, visa_d, master, maestro, amex, otras_tarjetas, propinas_tarjeta
