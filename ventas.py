@@ -934,3 +934,70 @@ def ajuste_iva_arca(a: AjusteIvaIn):
         return res
     finally:
         conn.close()
+
+
+# ---------------------------------------------------------------- regenerar asientos de turnos
+# Los turnos migrados el 6-12-2026 se contabilizaron con una versión anterior de calcular_turno.
+# Esto rehace las líneas del asiento de cada turno con el cálculo actual (más el devengamiento de
+# aranceles), en el mismo asiento. No toca Tesorería: si el cambio movería un fondo (efectivo, MP,
+# banco...), el turno se saltea y se informa.
+@router.post("/ventas/regenerar_asientos")
+def regenerar_asientos(desde: str, hasta: str, aplicar: bool = False):
+    import tarjetas
+    conn = _conn()
+    try:
+        with conn.cursor() as cur:
+            cfg = _config(cur)
+            fondos_ctas = set()
+            for k in ("fondo_efectivo", "fondo_usd", "fondo_mp", "fondo_banco", "fondo_valores"):
+                if cfg.get(k):
+                    try:
+                        fondos_ctas.add(_cuenta_fondo(cur, cfg[k]))
+                    except HTTPException:
+                        pass
+            cur.execute("""SELECT * FROM turnos_caja WHERE estado = 'CONTABILIZADO' AND id_asiento IS NOT NULL
+                           AND fecha BETWEEN %s AND %s ORDER BY fecha, caja""", (desde, hasta))
+            turnos = cur.fetchall()
+            cambiados, salteados, iguales = [], [], 0
+            for t in turnos:
+                cur.execute("SELECT * FROM turnos_caja_anexos WHERE id_turno = %s ORDER BY id", (t["id"],))
+                calc = calcular_turno(cur, t, cur.fetchall())
+                nuevas = [(l["cuenta"], l["debe"], l["haber"], l["descripcion"]) for l in calc["lineas"]]
+                nuevas += tarjetas.lineas_devengamiento(cur, t, calc["etiqueta"])
+                cur.execute("SELECT cuenta_patrimonial AS c, debe, haber FROM asiento_lineas WHERE id_asiento = %s", (t["id_asiento"],))
+                viejas = cur.fetchall()
+                def neto(lst):
+                    d = {}
+                    for c, de, ha in lst:
+                        d[c] = _r(d.get(c, 0) + float(de or 0) - float(ha or 0))
+                    return {k: v for k, v in d.items() if abs(v) >= 0.01}
+                nv = neto([(c, d, h) for c, d, h, _ in nuevas])
+                vj = neto([(x["c"], x["debe"], x["haber"]) for x in viejas])
+                dif = {c: _r(nv.get(c, 0) - vj.get(c, 0)) for c in set(nv) | set(vj) if abs(nv.get(c, 0) - vj.get(c, 0)) >= 0.01}
+                if not dif:
+                    iguales += 1
+                    continue
+                item = {"fecha": str(t["fecha"]), "caja": t["caja"], "id_asiento": t["id_asiento"], "diferencias": dif}
+                if any(c in fondos_ctas for c in dif):
+                    salteados.append(item)
+                    continue
+                cambiados.append(item)
+                if aplicar:
+                    cur.execute("DELETE FROM asiento_lineas WHERE id_asiento = %s", (t["id_asiento"],))
+                    for c, d, h, desc in nuevas:
+                        cur.execute("SELECT id FROM plan_de_cuentas WHERE nombre = %s", (c,))
+                        f = cur.fetchone()
+                        cur.execute("""INSERT INTO asiento_lineas (id_asiento, cuenta_patrimonial, id_cuenta, debe, haber, descripcion)
+                                       VALUES (%s,%s,%s,%s,%s,%s)""", (t["id_asiento"], c, f["id"] if f else None, d, h, desc))
+            total = {}
+            for it in cambiados:
+                for c, v in it["diferencias"].items():
+                    total[c] = _r(total.get(c, 0) + v)
+        if aplicar:
+            conn.commit()
+        else:
+            conn.rollback()
+        return {"aplicado": aplicar, "turnos": len(turnos), "iguales": iguales, "cambiados": len(cambiados),
+                "salteados_por_fondos": salteados, "total_por_cuenta": total, "detalle": cambiados}
+    finally:
+        conn.close()
