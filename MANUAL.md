@@ -697,6 +697,11 @@ entró al CBC ("Ingre. x Vtas.") tiene que coincidir con el rendido en efectivo 
 - 02/07/2026 (definido con Emi): compra de USD 800 con 1.212.000 pesos (Compraventa de Dólares, los dos lados) y pago con esos USD 800 de las 4 facturas devengadas de "Alquiler Oficina" (marzo a junio, 305.000 c/u): cancela 1.220.000 de deuda, el fondo sale a 1.212.000 y la diferencia (8.000) va a Resultado por Tenencia. Arreglado ese día un error del pago en USD (/registrar_pago restaba Decimal menos float).
 - Pendientes de definir con Emi: 24/02/2026 "Definir Cuenta" USD 40 y 04/03/2026 Shopify USD 20 (sin cotización); 30/10/2026 DJ USD 400 (616.000) y 11/11/2026 redes USD 80 (123.200), que en el CBC nuevo ya están como facturas: el pago tiene que cancelar la deuda del titular.
 
+## Liquidaciones finales que faltaban en la migración (15-12-2026)
+- La migración tampoco trajo, desde nov-2025, la cuenta del CBC viejo "Liquidaciones Finales / Preavisos e Indemnizaciones" (Emi les da tratamiento directo: no pasan por el archivo de sueldos) ni "Liquid Sueldo Perso. Adminis.".
+- Cargadas el 15-12-2026 las 15 liquidaciones finales (14.276.344, cuenta "Liquidaciones Finales" en Operaciones Extraordinarias, con su fecha y fondo del CBC viejo; detalle "[CBC viejo f.N]").
+- Pendiente: sueldos de oficina (05/08/2026 1.076.100 julio; 01/10/2026 999.390 septiembre): el plan de cuentas no tiene cuenta de sueldos administrativos. El módulo de sueldos queda pendiente (tema grande).
+
 ## Asientos de turnos migrados con el cálculo viejo (14-12-2026)
 - Los turnos migrados el 6-12-2026 se contabilizaron antes del criterio de propinas del 8-12 (propinas por canal aparte, fuera de la venta): en esos asientos las propinas cobradas con tarjeta estaban restando de la venta y de Tarjetas Pendientes. POST /ventas/regenerar_asientos?desde&hasta[&aplicar=true] rehace las líneas de cada asiento con el cálculo actual (y el devengamiento de aranceles), en el mismo asiento, sin tocar fondos (si cambiaría un fondo, saltea el turno y lo informa). Sin aplicar=true solo muestra lo que cambiaría.
 - Aplicado a noviembre 2025 (6 de 12 turnos): Ventas Turno Día +281.074,38, Ina +59.025,62, Tarjetas Pendientes +340.100 (las propinas). Ventas netas nov-25 = 13.860.413,23 (+ 3.397 de diferencias de caja = 13.863.810, igual al balance de Emi). Falta aplicarlo al resto de los meses.
