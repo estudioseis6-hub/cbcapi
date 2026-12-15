@@ -1073,6 +1073,7 @@ Parámetros: Configuración → 4. Ventas y cajas (margen a facturar, exceso ace
 |---|---|---|
 | Cajera La Bicha | Cierre de turno | https://cbcfront.vercel.app/cierre/labicha/ |
 | Cajera Coronado | Cierre de turno | https://cbcfront.vercel.app/cierre/coronado/ |
+| Cajeras Macarons | Cierre de turno | https://cbcfront.vercel.app/cierre/macarons/ |
 | Socios | Parte diario | https://cbcfront.vercel.app/parte/?k=CLAVE (cada socio tiene su clave) |
 | Estudio y administración | CBC | https://cbcfront.vercel.app |
 
