@@ -768,6 +768,9 @@ entró al CBC ("Ingre. x Vtas.") tiene que coincidir con el rendido en efectivo 
   celular); CBC web = 6 original azul sobre blanco. Redondos y con fondo transparente, para que la
   pantalla de apertura del celular no muestre un cuadrado blanco; los "maskable" y "apple" van llenos
   porque el teléfono les pone su propia forma. El cierre lo toma con setFaviconUrl en doGet.
+- Parte diario, instalar en el teléfono (15-12-2026): el socio solo toca el link del WhatsApp. Si no lo tiene
+  instalado, arriba aparece una franja "Tené el Parte Diario en tu teléfono · Instalar" (Android: abre el cartel de
+  Chrome con el logo; iPhone: dice que toque Compartir → Agregar a inicio). Instalado, no aparece más.
 - Cierre de turno en Google: la app web se ejecuta como estudioseis.6 ("Ejecutar como: Yo"), por eso la
   hoja Caja de los previos está toda protegida y la pantalla igual escribe. Correcciones: con "Reabrir
   turno" (15-12-2026).
