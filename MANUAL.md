@@ -1079,6 +1079,7 @@ Parámetros: Configuración → 4. Ventas y cajas (margen a facturar, exceso ace
 | Cajera Coronado | Cierre de turno | https://cbcfront.vercel.app/cierre/coronado/ |
 | Cajeras Macarons | Cierre de turno | https://cbcfront.vercel.app/cierre/macarons/ |
 | Cajeros CHUI | Cierre de turno | https://cbcfront.vercel.app/cierre/chui/ |
+| Cajeros Tavlon | Cierre de turno | https://cbcfront.vercel.app/cierre/tavlon/ |
 | Socios | Parte diario | https://cbcfront.vercel.app/parte/?k=CLAVE (cada socio tiene su clave) |
 | Estudio y administración | CBC | https://cbcfront.vercel.app |
 
