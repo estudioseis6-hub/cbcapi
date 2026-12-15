@@ -894,6 +894,9 @@ class AjusteIvaIn(BaseModel):
 
 @router.post("/ventas/ajuste_iva_arca")
 def ajuste_iva_arca(a: AjusteIvaIn):
+    """Lleva el mes a ARCA: IVA = el de ARCA; INA = 21/121 de las operaciones netas del mes menos
+    el IVA de ARCA (así IVA + INA = 21/121 de lo operado, sin recortes por turno); la diferencia que
+    quede contra la venta. Un solo asiento el último día del mes; si se vuelve a correr, lo reemplaza."""
     import calendar as _cal
     fin = date(a.anio, a.mes, _cal.monthrange(a.anio, a.mes)[1])
     ini = date(a.anio, a.mes, 1)
@@ -902,31 +905,51 @@ def ajuste_iva_arca(a: AjusteIvaIn):
     try:
         with conn.cursor() as cur:
             cta_iva, cta_ina = _cuenta(cur, "IVA_DEBITO_FISCAL"), _cuenta(cur, "INA")
-            # Un solo ajuste por mes: si ya había, se reemplaza
             cur.execute("""SELECT id FROM asientos WHERE tipo_origen = 'AJUSTE_IVA_ARCA' AND fecha = %s AND anulado = false""", (fin,))
             for f in cur.fetchall():
                 cur.execute("DELETE FROM asiento_lineas WHERE id_asiento = %s", (f["id"],))
                 cur.execute("DELETE FROM asientos WHERE id = %s", (f["id"],))
-            cur.execute("""SELECT COALESCE(SUM(al.haber - al.debe), 0) AS iva FROM asiento_lineas al
-                           JOIN asientos x ON x.id = al.id_asiento
-                           WHERE x.anulado = false AND x.tipo_origen = 'VENTAS_TURNO' AND al.id_cuenta = %s
-                             AND x.fecha BETWEEN %s AND %s""", (cta_iva["id"], ini, fin))
-            iva_libros = _r(cur.fetchone()["iva"])
-            cur.execute("""SELECT COALESCE(SUM(fact_b + fact_a + nc + anulaciones), 0) AS f FROM turnos_caja
-                           WHERE estado = 'CONTABILIZADO' AND fecha BETWEEN %s AND %s""", (ini, fin))
-            declarado = _r(cur.fetchone()["f"])
-            ajuste = _r(iva_libros - iva_arca)     # > 0: las cajeras declararon de más como facturado
-            res = {"mes": f"{a.mes:02d}/{a.anio}", "facturado_declarado": declarado, "facturado_arca": _r(a.total_arca),
-                   "iva_libros": iva_libros, "iva_arca": iva_arca, "ajuste": ajuste, "id_asiento": None}
-            if abs(ajuste) >= 0.01:
-                desc = (f"Ajuste IVA según ARCA {a.mes:02d}/{a.anio}: facturado ARCA {a.total_arca:,.2f} "
+
+            def libro(id_cta):
+                cur.execute("""SELECT COALESCE(SUM(al.haber - al.debe), 0) AS v FROM asiento_lineas al
+                               JOIN asientos x ON x.id = al.id_asiento
+                               WHERE x.anulado = false AND x.tipo_origen = 'VENTAS_TURNO' AND al.id_cuenta = %s
+                                 AND x.fecha BETWEEN %s AND %s""", (id_cta, ini, fin))
+                return _r(cur.fetchone()["v"])
+            iva_libros, ina_libros = libro(cta_iva["id"]), libro(cta_ina["id"])
+            cur.execute("""SELECT * FROM turnos_caja WHERE estado = 'CONTABILIZADO' AND fecha BETWEEN %s AND %s""", (ini, fin))
+            turnos = cur.fetchall()
+            op_netas, declarado = 0.0, 0.0
+            ventas_cta = {}
+            for t in turnos:
+                cur.execute("SELECT * FROM turnos_caja_anexos WHERE id_turno = %s", (t["id"],))
+                c = calcular_turno(cur, t, cur.fetchall())
+                op_netas += c["resumen"]["total_turno"]
+                declarado += float(t["fact_b"] or 0) + float(t["fact_a"] or 0) + float(t["nc"] or 0) + float(t["anulaciones"] or 0)
+                for l in c["lineas"]:
+                    if l["cuenta"].startswith("Ventas Turno"):
+                        ventas_cta[l["cuenta"]] = ventas_cta.get(l["cuenta"], 0) + l["haber"]
+            ina_obj = _r(op_netas * 21 / 121 - iva_arca)
+            aj_iva = _r(iva_libros - iva_arca)      # > 0: el libro tiene IVA de más → Debe IVA
+            aj_ina = _r(ina_libros - ina_obj)       # > 0: el libro tiene INA de más → Debe INA
+            aj_ventas = _r(-(aj_iva + aj_ina))      # lo que falte, contra la venta
+            res = {"mes": f"{a.mes:02d}/{a.anio}", "facturado_declarado": _r(declarado), "facturado_arca": _r(a.total_arca),
+                   "operaciones_netas": _r(op_netas), "iva_libros": iva_libros, "iva_arca": iva_arca,
+                   "ina_libros": ina_libros, "ina_final": ina_obj, "ajuste_iva": aj_iva, "ajuste_ina": aj_ina,
+                   "ajuste_ventas": aj_ventas, "id_asiento": None}
+            if abs(aj_iva) >= 0.01 or abs(aj_ina) >= 0.01:
+                desc = (f"Ajuste IVA/INA según ARCA {a.mes:02d}/{a.anio}: facturado ARCA {a.total_arca:,.2f} "
                         f"vs declarado por las cajeras {declarado:,.2f}" + (f" ({a.origen})" if a.origen else ""))
                 cur.execute("INSERT INTO asientos (tipo_origen, descripcion, fecha) VALUES ('AJUSTE_IVA_ARCA', %s, %s) RETURNING id",
                             (desc, fin))
                 ida = cur.fetchone()["id"]
-                lineas = ([(cta_iva, ajuste, 0), (cta_ina, 0, ajuste)] if ajuste > 0
-                          else [(cta_ina, -ajuste, 0), (cta_iva, 0, -ajuste)])
-                for c, d, h in lineas:
+                nombre_v = max(ventas_cta, key=ventas_cta.get) if ventas_cta else "Ventas Turno Noche"
+                cur.execute("SELECT id, nombre FROM plan_de_cuentas WHERE nombre = %s", (nombre_v,))
+                cta_v = cur.fetchone()
+                for c, v in ((cta_iva, aj_iva), (cta_ina, aj_ina), (cta_v, aj_ventas)):
+                    if abs(v) < 0.01:
+                        continue
+                    d, h = (v, 0) if v > 0 else (0, -v)
                     cur.execute("""INSERT INTO asiento_lineas (id_asiento, cuenta_patrimonial, id_cuenta, debe, haber, descripcion)
                                    VALUES (%s,%s,%s,%s,%s,%s)""", (ida, c["nombre"], c["id"], d, h, desc))
                 res["id_asiento"] = ida
