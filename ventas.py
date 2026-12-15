@@ -880,3 +880,60 @@ def cuadro_ventas(anio: int):
     finally:
         conn.close()
     return [{"mes": k, **{c: round(v, 2) for c, v in m.items()}} for k, m in meses.items()]
+
+
+# ---------------------------------------------------------------- ajuste mensual de IVA según ARCA
+# MANUAL, "Pendiente importante — IVA de ventas según ARCA": el asiento diario sale de la cajera;
+# al cierre del mes, el IVA se lleva a lo facturado según ARCA ("Mis comprobantes emitidos",
+# facturas menos notas de crédito). La diferencia se pasa entre IVA Débito Fiscal e INA en un solo
+# asiento del último día del mes: el total de ventas no cambia, solo el reparto.
+class AjusteIvaIn(BaseModel):
+    anio: int
+    mes: int
+    total_arca: float               # importe total facturado según ARCA (facturas − NC)
+    iva_arca: Optional[float] = None  # IVA según ARCA; si no viene, 21/121 del total
+    origen: Optional[str] = None
+
+
+@router.post("/ventas/ajuste_iva_arca")
+def ajuste_iva_arca(a: AjusteIvaIn):
+    import calendar as _cal
+    fin = date(a.anio, a.mes, _cal.monthrange(a.anio, a.mes)[1])
+    ini = date(a.anio, a.mes, 1)
+    iva_arca = _r(a.iva_arca if a.iva_arca is not None else a.total_arca * 21 / 121)
+    conn = _conn()
+    try:
+        with conn.cursor() as cur:
+            cta_iva, cta_ina = _cuenta(cur, "IVA_DEBITO_FISCAL"), _cuenta(cur, "INA")
+            # Un solo ajuste por mes: si ya había, se reemplaza
+            cur.execute("""SELECT id FROM asientos WHERE tipo_origen = 'AJUSTE_IVA_ARCA' AND fecha = %s AND anulado = false""", (fin,))
+            for f in cur.fetchall():
+                cur.execute("DELETE FROM asiento_lineas WHERE id_asiento = %s", (f["id"],))
+                cur.execute("DELETE FROM asientos WHERE id = %s", (f["id"],))
+            cur.execute("""SELECT COALESCE(SUM(al.haber - al.debe), 0) AS iva FROM asiento_lineas al
+                           JOIN asientos x ON x.id = al.id_asiento
+                           WHERE x.anulado = false AND x.tipo_origen = 'VENTAS_TURNO' AND al.id_cuenta = %s
+                             AND x.fecha BETWEEN %s AND %s""", (cta_iva["id"], ini, fin))
+            iva_libros = _r(cur.fetchone()["iva"])
+            cur.execute("""SELECT COALESCE(SUM(fact_b + fact_a + nc + anulaciones), 0) AS f FROM turnos_caja
+                           WHERE estado = 'CONTABILIZADO' AND fecha BETWEEN %s AND %s""", (ini, fin))
+            declarado = _r(cur.fetchone()["f"])
+            ajuste = _r(iva_libros - iva_arca)     # > 0: las cajeras declararon de más como facturado
+            res = {"mes": f"{a.mes:02d}/{a.anio}", "facturado_declarado": declarado, "facturado_arca": _r(a.total_arca),
+                   "iva_libros": iva_libros, "iva_arca": iva_arca, "ajuste": ajuste, "id_asiento": None}
+            if abs(ajuste) >= 0.01:
+                desc = (f"Ajuste IVA según ARCA {a.mes:02d}/{a.anio}: facturado ARCA {a.total_arca:,.2f} "
+                        f"vs declarado por las cajeras {declarado:,.2f}" + (f" ({a.origen})" if a.origen else ""))
+                cur.execute("INSERT INTO asientos (tipo_origen, descripcion, fecha) VALUES ('AJUSTE_IVA_ARCA', %s, %s) RETURNING id",
+                            (desc, fin))
+                ida = cur.fetchone()["id"]
+                lineas = ([(cta_iva, ajuste, 0), (cta_ina, 0, ajuste)] if ajuste > 0
+                          else [(cta_ina, -ajuste, 0), (cta_iva, 0, -ajuste)])
+                for c, d, h in lineas:
+                    cur.execute("""INSERT INTO asiento_lineas (id_asiento, cuenta_patrimonial, id_cuenta, debe, haber, descripcion)
+                                   VALUES (%s,%s,%s,%s,%s,%s)""", (ida, c["nombre"], c["id"], d, h, desc))
+                res["id_asiento"] = ida
+        conn.commit()
+        return res
+    finally:
+        conn.close()
