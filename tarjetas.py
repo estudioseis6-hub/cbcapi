@@ -189,6 +189,7 @@ def confirmar(filas, acreditaciones):
             r["banco"] = _r((r["banco"] or 0) + parte)
             r["fa"] = fa
             r["conf"] = True
+            r["acr"] = a.get("id")
     return filas + huerfanas
 
 
@@ -201,6 +202,11 @@ def confirmar(filas, acreditaciones):
 CTA_NORMALES = "Aranceles Normales"
 CTA_ANTICIPADOS = "Aranceles por Pagos Anticipados"
 CTA_A_DESCONTAR = "Aranceles devengados a descontar"
+CTA_DIF_LIQ = "Diferencias de liquidación a conciliar"
+CTA_TARJ_PEND = "Tarj. Credit. Pend. Acreditacion"
+CTA_IVA_CF = "IVA Crédito Fiscal"
+CTA_PERCEP = "Iva Percepciones Bancarias RG 2408"
+CTA_RET_IIBB = "Retenciones IIBB"
 
 
 def _crear_cuentas(cur):
@@ -245,6 +251,14 @@ def _crear_cuentas(cur):
         usados = {r["niv6"] for r in cur.fetchall()}
         n6 = next(i for i in range(tp["niv6"] + 1, 100) if i not in usados)
         crear(tp, tp["niv4"], tp["niv4_desc"], tp["niv5"], tp["niv5_desc"], n6, CTA_A_DESCONTAR, "ARANCELES_A_DESCONTAR")
+    # Transitoria de diferencias de liquidación (Créditos Corrientes, siguiente niv6 libre)
+    cur.execute("SELECT id FROM plan_de_cuentas WHERE nombre = %s", (CTA_DIF_LIQ,))
+    if not cur.fetchone():
+        cur.execute("""SELECT niv6 FROM plan_de_cuentas WHERE niv1=%s AND niv2=%s AND niv3=%s AND niv4=%s AND niv5=%s""",
+                    (tp["niv1"], tp["niv2"], tp["niv3"], tp["niv4"], tp["niv5"]))
+        usados = {r["niv6"] for r in cur.fetchall()}
+        n6 = next(i for i in range(tp["niv6"] + 1, 100) if i not in usados)
+        crear(tp, tp["niv4"], tp["niv4_desc"], tp["niv5"], tp["niv5_desc"], n6, CTA_DIF_LIQ, "DIF_LIQUIDACION_TARJETAS")
     # Baja de la cuenta vieja si nunca se usó
     cur.execute("SELECT 1 FROM asiento_lineas WHERE id_cuenta = %s LIMIT 1", (com["id"],))
     if not cur.fetchone():
@@ -521,5 +535,93 @@ def devengar_turnos(rehacer: bool = False):
         conn.commit()
         return {"lineas_borradas": borradas, "turnos": hechos, "aranceles_normales": _r(normales),
                 "aranceles_pagos_anticipados": _r(anticipados)}
+    finally:
+        conn.close()
+
+
+# ---------------------------------------------------------------- liquidaciones de Payway (paso 3)
+# Las acreditaciones migradas del CBC viejo quedaron como Debe Banco / Haber Tarjetas Pendientes por
+# el neto. No se tocan (el banco y Tesorería quedan igual): a cada liquidación de Payway se le suma un
+# asiento complementario que la completa:
+#   Debe Aranceles devengados a descontar + IVA CF + Percepción IVA + Retención IIBB (calculados)
+#   Haber Tarjetas Pendientes (bruto − lo que entró al banco)
+#   Diferencia (banco − neto calculado) → Diferencias de liquidación a conciliar
+# Resultado igual al asiento de liquidación completo del MANUAL.
+@router.post("/tarjetas/liquidar_migradas")
+def liquidar_migradas(rehacer: bool = False):
+    conn = _conn()
+    try:
+        with conn.cursor() as cur:
+            cur.execute("SELECT pg_try_advisory_xact_lock(7340022) AS ok")
+            if not cur.fetchone()["ok"]:
+                raise HTTPException(409, "Ya se están armando las liquidaciones; esperá a que termine.")
+            nombres = (CTA_A_DESCONTAR, CTA_DIF_LIQ, CTA_TARJ_PEND, CTA_IVA_CF, CTA_PERCEP, CTA_RET_IIBB)
+            cur.execute("SELECT id, nombre FROM plan_de_cuentas WHERE nombre = ANY(%s)", (list(nombres),))
+            ids = {r["nombre"]: r["id"] for r in cur.fetchall()}
+            falta = [n for n in nombres if n not in ids]
+            if falta:
+                raise HTTPException(500, f"Faltan cuentas: {', '.join(falta)}")
+            borrados = 0
+            if rehacer:
+                cur.execute("SELECT id FROM asientos WHERE tipo_origen = 'LIQUIDACION_TARJETAS'")
+                viejos = [r["id"] for r in cur.fetchall()]
+                if viejos:
+                    cur.execute("DELETE FROM asiento_lineas WHERE id_asiento = ANY(%s)", (viejos,))
+                    cur.execute("DELETE FROM asientos WHERE id = ANY(%s)", (viejos,))
+                borrados = len(viejos)
+            cur.execute("SELECT descripcion FROM asientos WHERE tipo_origen = 'LIQUIDACION_TARJETAS' AND anulado = false")
+            hechas = {d["descripcion"].split("[acr ")[-1].rstrip("]") for d in cur.fetchall() if "[acr " in (d["descripcion"] or "")}
+            cur.execute("""SELECT fecha, visa_c, visa_d, master, maestro, amex, otras_tarjetas, propinas_tarjeta
+                           FROM turnos_caja WHERE estado = 'CONTABILIZADO' ORDER BY fecha, caja""")
+            turnos = cur.fetchall()
+            cur.execute("SELECT id, fecha, tarjeta, importe FROM tarjetas_acreditaciones ORDER BY fecha, tarjeta")
+            acr = cur.fetchall()
+            P = leer_parametros(cur)
+            filas = confirmar(filas_desde_turnos(turnos, P), acr)
+            por_acr = {}
+            for r in filas:
+                if r.get("acr") is not None:
+                    por_acr.setdefault(r["acr"], []).append(r)
+            hechos, sin_venta, tot = 0, [], {"bruto": 0.0, "banco": 0.0, "aranceles": 0.0, "iva": 0.0,
+                                             "percepcion": 0.0, "iibb": 0.0, "diferencia": 0.0}
+            for a in acr:
+                if str(a["id"]) in hechas:
+                    continue
+                g = por_acr.get(a["id"])
+                if not g:
+                    sin_venta.append({"fecha": str(a["fecha"]), "tarjeta": a["tarjeta"], "importe": _r(a["importe"])})
+                    continue
+                banco = _r(a["importe"])
+                bruto = _r(sum(r["C"] + r["D"] + r["P"] for r in g))
+                arcf = _r(sum(r["ar"] + r["cf"] for r in g))
+                iva, pe, ib = _r(sum(r["iva"] for r in g)), _r(sum(r["pe"] for r in g)), _r(sum(r["ib"] for r in g))
+                # diferencia = banco − neto calculado; se toma como cifra de cierre para que el asiento balancee al centavo
+                dif = _r(arcf + iva + pe + ib - (bruto - banco))
+                ventas = ", ".join(sorted({r["fv"] for r in g}))
+                desc = f"Liquidación Payway {a['tarjeta']} {a['fecha']} (ventas {ventas}) [acr {a['id']}]"
+                cur.execute("INSERT INTO asientos (tipo_origen, descripcion, fecha) VALUES ('LIQUIDACION_TARJETAS', %s, %s) RETURNING id",
+                            (desc, a["fecha"]))
+                ida = cur.fetchone()["id"]
+                lineas = [(CTA_A_DESCONTAR, arcf, 0), (CTA_IVA_CF, iva, 0), (CTA_PERCEP, pe, 0), (CTA_RET_IIBB, ib, 0),
+                          (CTA_TARJ_PEND, 0, _r(bruto - banco))]
+                if dif > 0:
+                    lineas.append((CTA_DIF_LIQ, 0, dif))
+                elif dif < 0:
+                    lineas.append((CTA_DIF_LIQ, -dif, 0))
+                for cta, d, h in lineas:
+                    if abs(d) < 0.005 and abs(h) < 0.005:
+                        continue
+                    if d < 0 or h < 0:      # signo invertido: se pasa al otro lado
+                        d, h = (-h if h < 0 else 0) + max(d, 0), (-d if d < 0 else 0) + max(h, 0)
+                    cur.execute("""INSERT INTO asiento_lineas (id_asiento, cuenta_patrimonial, id_cuenta, debe, haber, descripcion)
+                                   VALUES (%s,%s,%s,%s,%s,%s)""", (ida, cta, ids[cta], d, h, desc))
+                hechos += 1
+                for k, v in (("bruto", bruto), ("banco", banco), ("aranceles", arcf), ("iva", iva), ("percepcion", pe),
+                             ("iibb", ib), ("diferencia", dif)):
+                    tot[k] += v
+        conn.commit()
+        return {"asientos_borrados": borrados, "liquidaciones": hechos, "totales": {k: _r(v) for k, v in tot.items()},
+                "sin_venta": len(sin_venta), "sin_venta_importe": _r(sum(x["importe"] for x in sin_venta)),
+                "sin_venta_detalle": sin_venta[:400]}
     finally:
         conn.close()
