@@ -889,7 +889,33 @@ class AjusteIvaIn(BaseModel):
     mes: int
     total_arca: float               # importe total facturado según ARCA (facturas − NC)
     iva_arca: Optional[float] = None  # IVA según ARCA; si no viene, 21/121 del total
+    neto_arca: Optional[float] = None  # neto gravado según ARCA (base de Ingresos Brutos); si no viene, total − IVA
     origen: Optional[str] = None
+
+
+def _cuentas_iibb(cur):
+    """Cuenta de resultado del impuesto y pasivo 'Ingresos Brutos Devengados' (Emi, 15-12-2026: dentro
+    del bloque Ingresos Brutos a Pagar, junto a retenciones, percepciones y pagos). La crea si falta."""
+    cur.execute("SELECT id, nombre FROM plan_de_cuentas WHERE nombre = 'Impuesto a los Ingresos Brutos' ORDER BY id LIMIT 1")
+    res = cur.fetchone()
+    cur.execute("SELECT id, nombre FROM plan_de_cuentas WHERE nombre = 'Ingresos Brutos Devengados'")
+    dev = cur.fetchone()
+    if not dev:
+        cur.execute("SELECT * FROM plan_de_cuentas WHERE nombre = 'Retenciones IIBB' ORDER BY id LIMIT 1")
+        m = cur.fetchone()
+        cur.execute("""SELECT niv6 FROM plan_de_cuentas WHERE niv1=%s AND niv2=%s AND niv3=%s AND niv4=%s AND niv5=%s""",
+                    (m["niv1"], m["niv2"], m["niv3"], m["niv4"], m["niv5"]))
+        usados = {r["niv6"] for r in cur.fetchall()}
+        n6 = next(i for i in range(1, 100) if i not in usados)
+        cur.execute("""INSERT INTO plan_de_cuentas (niv1, niv1_desc, niv2, niv2_desc, niv3, niv3_desc, niv4, niv4_desc,
+                           niv5, niv5_desc, niv6, niv6_desc, nombre, id_codigo, activo, signo, dd, fondo, moneda, codigo_interno)
+                       VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,true,%s,%s,%s,%s,'IIBB_DEVENGADO') RETURNING id, nombre""",
+                    (m["niv1"], m["niv1_desc"], m["niv2"], m["niv2_desc"], m["niv3"], m["niv3_desc"], m["niv4"], m["niv4_desc"],
+                     m["niv5"], m["niv5_desc"], n6, "Ingresos Brutos Devengados", "Ingresos Brutos Devengados",
+                     f'{m["niv1"]}.{m["niv2"]}.{m["niv3"]}.{m["niv4"]}.{m["niv5"]}.{n6}.', m.get("signo"), m.get("dd"),
+                     m.get("fondo"), m.get("moneda")))
+        dev = cur.fetchone()
+    return res, dev
 
 
 @router.post("/ventas/ajuste_iva_arca")
@@ -905,6 +931,10 @@ def ajuste_iva_arca(a: AjusteIvaIn):
     try:
         with conn.cursor() as cur:
             cta_iva, cta_ina = _cuenta(cur, "IVA_DEBITO_FISCAL"), _cuenta(cur, "INA")
+            cta_iibb_res, cta_iibb_dev = _cuentas_iibb(cur)
+            tasa_iibb = float(_config(cur).get("tasa_iibb") or 0)
+            neto_arca = _r(a.neto_arca if a.neto_arca is not None else a.total_arca - iva_arca)
+            iibb = _r(neto_arca * tasa_iibb)
             cur.execute("""SELECT id FROM asientos WHERE tipo_origen = 'AJUSTE_IVA_ARCA' AND fecha = %s AND anulado = false""", (fin,))
             for f in cur.fetchall():
                 cur.execute("DELETE FROM asiento_lineas WHERE id_asiento = %s", (f["id"],))
@@ -936,8 +966,9 @@ def ajuste_iva_arca(a: AjusteIvaIn):
             res = {"mes": f"{a.mes:02d}/{a.anio}", "facturado_declarado": _r(declarado), "facturado_arca": _r(a.total_arca),
                    "operaciones_netas": _r(op_netas), "iva_libros": iva_libros, "iva_arca": iva_arca,
                    "ina_libros": ina_libros, "ina_final": ina_obj, "ajuste_iva": aj_iva, "ajuste_ina": aj_ina,
-                   "ajuste_ventas": aj_ventas, "id_asiento": None}
-            if abs(aj_iva) >= 0.01 or abs(aj_ina) >= 0.01:
+                   "ajuste_ventas": aj_ventas, "neto_arca": neto_arca, "tasa_iibb": tasa_iibb,
+                   "iibb_devengado": iibb, "id_asiento": None}
+            if abs(aj_iva) >= 0.01 or abs(aj_ina) >= 0.01 or iibb >= 0.01:
                 desc = (f"Ajuste IVA/INA según ARCA {a.mes:02d}/{a.anio}: facturado ARCA {a.total_arca:,.2f} "
                         f"vs declarado por las cajeras {declarado:,.2f}" + (f" ({a.origen})" if a.origen else ""))
                 cur.execute("INSERT INTO asientos (tipo_origen, descripcion, fecha) VALUES ('AJUSTE_IVA_ARCA', %s, %s) RETURNING id",
@@ -946,7 +977,8 @@ def ajuste_iva_arca(a: AjusteIvaIn):
                 nombre_v = max(ventas_cta, key=ventas_cta.get) if ventas_cta else "Ventas Turno Noche"
                 cur.execute("SELECT id, nombre FROM plan_de_cuentas WHERE nombre = %s", (nombre_v,))
                 cta_v = cur.fetchone()
-                for c, v in ((cta_iva, aj_iva), (cta_ina, aj_ina), (cta_v, aj_ventas)):
+                for c, v in ((cta_iva, aj_iva), (cta_ina, aj_ina), (cta_v, aj_ventas),
+                             (cta_iibb_res, iibb), (cta_iibb_dev, -iibb)):
                     if abs(v) < 0.01:
                         continue
                     d, h = (v, 0) if v > 0 else (0, -v)
