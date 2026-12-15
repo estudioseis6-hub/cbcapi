@@ -898,6 +898,13 @@ Referencia aprobada por Emi: la maqueta "Tarjetas y cobros electrónicos · Dici
 - Tarjetas Pendientes queda siempre igual a la suma de lotes presentados sin cobrar (verificable contra los resúmenes); el neto realizable es Tarjetas Pendientes − Aranceles a Deducir.
 - Fórmulas Payway verificadas dic-2025 a nov-2026 (403 de 443 días al centavo): arancel = crédito × tasa + débito × tasa (propinas en general sin arancel); IVA = 21% × (arancel + cobro anticipado); percepción IVA = 3% × (arancel + cobro anticipado); retención IIBB = 2,5% × (ventas sin propinas − arancel − cobro anticipado − IVA − percepción). Tasas como variables (débito 1% → 1,2% → 1,4%/1,6% según establecimiento). Cobro anticipado activo dic-2025 a abr-2026 (5,18 M). Anomalía a reclamar: 06/10/2026, retención IIBB duplicada en est. 161 y 211 (24.446,55).
 
+### Cuentas de tarjetas en el cuadro de resultados (Emi, 14-12-2026)
+- Grupo **"Aranceles Tarjetas de Crédito"** (dentro de Otros Costos Variables, 1.2.2.3) con **dos cuentas**: **Aranceles Normales** y **Aranceles por Pagos Anticipados**. Lo importante para el socio es distinguir estas dos (el pago anticipado fue tema judicial con Payway: tiene que verse si está activo).
+- **No se abren por tarjeta en el plan de cuentas:** el detalle por tarjeta vive en la descripción de cada línea y en la pantalla de tarjetas (el plan va por naturaleza del gasto; el detalle, en el auxiliar). Reemplaza lo anotado el 12-12 ("por tarjeta, en líneas separadas").
+- Regularizadora **"Aranceles devengados a descontar"** (2.1.1.2.1.2, Créditos Corrientes, saldo acreedor).
+- "Comisiones Tarjetas de Crédito" quedó dada de baja (inactiva, nunca tuvo movimientos).
+- Pantalla: Inicio → Ventas → **Tarjetas: lotes y acreditaciones** (antes era una solapa escondida en el cierre de turno).
+
 ### Circuito de tarjetas y proyección (12-12-2026)
 
 1. El cajero carga el cierre de lote del posnet: establecimiento/tarjeta, número de lote, crédito, débito y propinas (no necesita saber nada más).
@@ -964,6 +971,8 @@ Parámetros: Configuración → 5. Tarjetas (tabla `tarjetas_parametros`, cada v
 - Ejemplo: Visa crédito 1.000 sin cobro anticipado → arancel 20,00; IVA 4,20; percepción 0,60; IIBB 2,5% × (1.000 − 20 − 4,20 − 0,60) = 24,38; neto 950,82.
 - Establecimientos: 161 Visa, 211 Master/Maestro, 203 Amex.
 - **Confirmación con el banco**: cada acreditación de Payway se asigna a las ventas de esa tarjeta cuya fecha de acreditación calculada coincide (o la más cercana sin asignar, hasta 4 días); si hay varias ventas, el importe se reparte en proporción al neto calculado. **Diferencia** = banco − neto calculado.
+- **Devengamiento (14-12-2026, implementado):** cada cierre de turno, dentro de su mismo asiento, por tarjeta: Debe **Aranceles Normales** (arancel) y Debe **Aranceles por Pagos Anticipados** (cobro anticipado) / Haber **Aranceles devengados a descontar** (regularizadora, debajo de Tarj. Credit. Pend. Acreditacion). La tarjeta va en la descripción de la línea. Si se reabre el turno, se anula junto con la venta. Aplicado a los 303 turnos de Tavlon cerrados antes (POST /tarjetas/devengar_turnos; con ?rehacer=true borra y vuelve a armar). Resultado: Aranceles Normales 7.595.385,05 (nov-2025 a dic-2026) y Aranceles por Pagos Anticipados 6.026.161,86 (dic-2025 a abr-2026). **A revisar en el paso de liquidación:** el resumen de Payway daba 5,18 M de cobro anticipado para ese período; la diferencia (≈0,85 M) hay que explicarla lote por lote.
+- La regularizadora crece hasta que se haga el **asiento de liquidación** (paso 3): las 354 acreditaciones migradas del CBC viejo (MOVIMIENTO_MANUAL) bajan Tarjetas Pendientes por el neto del banco, sin aranceles ni deducciones; hay que rehacerlas como liquidaciones que cancelen la regularizadora y lleven IVA CF, Percepción IVA RG 2408 y Retenciones IIBB a sus cuentas.
 - **Planilla de tarjetas** (por mes de venta): Liquidación bruta = presentado de lo liquidado en el mes; Tarjetas pendientes = presentado de lo que al cierre del mes no se liquidó; Aranceles devengados a descontar = −(arancel + cobro anticipado) de lo pendiente. Los aranceles se devengan en el mes de venta; deducciones impositivas, neto y confirmación, en el mes en que se liquida.
 
 ## 2. Formalización (ratios del subdiario)
