@@ -763,6 +763,14 @@ entró al CBC ("Ingre. x Vtas.") tiene que coincidir con el rendido en efectivo 
   "Subdiario Ventas [cliente] previo" (Apps Script vinculado: CierreTurno.gs + Index.html, que carga
   cbcfront/public/subdiario/cierre-turno.js) y escribe en Caja/Anexos + hoja oculta "Cierres".
   Piloto: La Bicha. Lo que se cambie en Ventas.jsx hay que recompilarlo en cierre-turno.js.
+- Íconos (15-12-2026): cada acceso tiene su versión del logo del estudio, en cbcfront/public/iconos/:
+  cierre de turno = 6 negro con círculo gris (cajeros); parte diario = 6 azul con relieve (socios,
+  celular); CBC web = 6 original azul sobre blanco. Redondos y con fondo transparente, para que la
+  pantalla de apertura del celular no muestre un cuadrado blanco; los "maskable" y "apple" van llenos
+  porque el teléfono les pone su propia forma. El cierre lo toma con setFaviconUrl en doGet.
+- Cierre de turno en Google: la app web se ejecuta como estudioseis.6 ("Ejecutar como: Yo"), por eso la
+  hoja Caja de los previos está toda protegida y la pantalla igual escribe. Correcciones: con "Reabrir
+  turno" (15-12-2026).
 
 ## Criterio de diseño: guardado explícito, no automático
 Ningún campo editable debería guardar solo al perder el foco (`onBlur`) — regla: **solo Enter
