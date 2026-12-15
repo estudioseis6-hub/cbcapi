@@ -1824,7 +1824,7 @@ def registrar_pago(p: PagoIn):
             cur.execute("SELECT cuenta_patrimonial, nombre FROM fondos WHERE id = %s", (p.id_fondo,))
             fila_fondo = cur.fetchone()
             cuenta_fondo = (fila_fondo["cuenta_patrimonial"] if fila_fondo else None) or (fila_fondo["nombre"] if fila_fondo else f"Fondo #{p.id_fondo}")
-            monto = abs(total)
+            monto = float(abs(total))   # Decimal → float: con pago en USD se resta contra un float
             id_asiento = _crear_asiento(cur, "PAGO", detalle_pago or f"Pago a Titular #{p.id_titular}", fecha)
             hay_conversion = p.cantidad_moneda is not None and p.cotizacion_pactada is not None and p.cotizacion_real is not None
             diferencia = None
