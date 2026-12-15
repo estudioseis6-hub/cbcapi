@@ -192,6 +192,96 @@ def confirmar(filas, acreditaciones):
     return filas + huerfanas
 
 
+# ---------------------------------------------------------------- devengamiento (MANUAL, Fórmulas 1)
+# Con cada cierre de turno, el arancel y el pago anticipado se devengan en el mes de la venta
+# contra la regularizadora "Aranceles devengados a descontar" (se cancela al liquidar Payway).
+# Cuadro de resultados (Emi, 14-12-2026): grupo "Aranceles Tarjetas de Crédito" con dos cuentas,
+# Aranceles Normales y Aranceles por Pagos Anticipados; el detalle por tarjeta va en la descripción
+# de cada línea y en la planilla de tarjetas, no en el plan de cuentas.
+CTA_NORMALES = "Aranceles Normales"
+CTA_ANTICIPADOS = "Aranceles por Pagos Anticipados"
+CTA_A_DESCONTAR = "Aranceles devengados a descontar"
+
+
+def _crear_cuentas(cur):
+    """Crea (una sola vez) las cuentas del devengamiento en el plan común y da de baja
+    'Comisiones Tarjetas de Crédito' si no tiene movimientos."""
+    cur.execute("ALTER TABLE plan_de_cuentas ADD COLUMN IF NOT EXISTS codigo_interno text")
+    cur.execute("SELECT * FROM plan_de_cuentas WHERE nombre = 'Comisiones Tarjetas de Crédito' ORDER BY id LIMIT 1")
+    com = cur.fetchone()
+    cur.execute("SELECT * FROM plan_de_cuentas WHERE nombre = 'Tarj. Credit. Pend. Acreditacion' ORDER BY id LIMIT 1")
+    tp = cur.fetchone()
+    if not com or not tp:
+        return
+
+    def crear(m, n4, d4, n5, d5, n6, nombre, codigo):
+        cur.execute("SELECT id FROM plan_de_cuentas WHERE nombre = %s", (nombre,))
+        if cur.fetchone():
+            return
+        cur.execute("""INSERT INTO plan_de_cuentas (niv1, niv1_desc, niv2, niv2_desc, niv3, niv3_desc, niv4, niv4_desc,
+                           niv5, niv5_desc, niv6, niv6_desc, nombre, id_codigo, activo, signo, dd, fondo, moneda, codigo_interno)
+                       VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,true,%s,%s,%s,%s,%s)""",
+                    (m["niv1"], m["niv1_desc"], m["niv2"], m["niv2_desc"], m["niv3"], m["niv3_desc"], n4, d4, n5, d5,
+                     n6, nombre, nombre, f'{m["niv1"]}.{m["niv2"]}.{m["niv3"]}.{n4}.{n5}.{n6}.',
+                     m.get("signo"), m.get("dd"), m.get("fondo"), m.get("moneda"), codigo))
+
+    # Grupo nuevo dentro de Otros Costos Variables (siguiente niv4 libre)
+    cur.execute("SELECT niv4 FROM plan_de_cuentas WHERE niv4_desc = 'Aranceles Tarjetas de Crédito' LIMIT 1")
+    f = cur.fetchone()
+    if f:
+        n4 = f["niv4"]
+    else:
+        cur.execute("SELECT COALESCE(MAX(niv4), 0) + 1 AS n FROM plan_de_cuentas WHERE niv1=%s AND niv2=%s AND niv3=%s",
+                    (com["niv1"], com["niv2"], com["niv3"]))
+        n4 = cur.fetchone()["n"]
+    g = "Aranceles Tarjetas de Crédito"
+    crear(com, n4, g, 1, g, 1, CTA_NORMALES, "ARANCELES_NORMALES")
+    crear(com, n4, g, 1, g, 2, CTA_ANTICIPADOS, "ARANCELES_ANTICIPADOS")
+    # Regularizadora debajo de Tarjetas pendientes (siguiente niv6 libre en Créditos Corrientes)
+    cur.execute("SELECT id FROM plan_de_cuentas WHERE nombre = %s", (CTA_A_DESCONTAR,))
+    if not cur.fetchone():
+        cur.execute("""SELECT niv6 FROM plan_de_cuentas WHERE niv1=%s AND niv2=%s AND niv3=%s AND niv4=%s AND niv5=%s""",
+                    (tp["niv1"], tp["niv2"], tp["niv3"], tp["niv4"], tp["niv5"]))
+        usados = {r["niv6"] for r in cur.fetchall()}
+        n6 = next(i for i in range(tp["niv6"] + 1, 100) if i not in usados)
+        crear(tp, tp["niv4"], tp["niv4_desc"], tp["niv5"], tp["niv5_desc"], n6, CTA_A_DESCONTAR, "ARANCELES_A_DESCONTAR")
+    # Baja de la cuenta vieja si nunca se usó
+    cur.execute("SELECT 1 FROM asiento_lineas WHERE id_cuenta = %s LIMIT 1", (com["id"],))
+    if not cur.fetchone():
+        cur.execute("UPDATE plan_de_cuentas SET activo = false WHERE id = %s", (com["id"],))
+
+
+def lineas_devengamiento(cur, t, etiqueta):
+    """Líneas del devengamiento de un turno: por tarjeta, Debe Aranceles Normales (arancel) y
+    Debe Aranceles por Pagos Anticipados (cobro anticipado) / Haber Aranceles devengados a descontar."""
+    P = leer_parametros(cur)
+    por_tj = {}
+    for r in filas_desde_turnos([t], P):
+        a = por_tj.setdefault(r["tj"], [0.0, 0.0])
+        a[0] += r["ar"]
+        a[1] += r["cf"]
+    lineas = []
+    for tj in TARJETAS:
+        if tj not in por_tj:
+            continue
+        ar, cf = _r(por_tj[tj][0]), _r(por_tj[tj][1])
+        if ar >= 0.01:
+            lineas.append((CTA_NORMALES, ar, 0, f"{etiqueta} - arancel {tj}"))
+        if cf >= 0.01:
+            lineas.append((CTA_ANTICIPADOS, cf, 0, f"{etiqueta} - pago anticipado {tj}"))
+        if ar + cf >= 0.01:
+            lineas.append((CTA_A_DESCONTAR, 0, _r(ar + cf), f"{etiqueta} - aranceles {tj} a descontar"))
+    return lineas
+
+
+def _insertar_lineas(cur, id_asiento, lineas):
+    for cuenta, d, h, desc in lineas:
+        cur.execute("SELECT id FROM plan_de_cuentas WHERE nombre = %s", (cuenta,))
+        f = cur.fetchone()
+        cur.execute("""INSERT INTO asiento_lineas (id_asiento, cuenta_patrimonial, id_cuenta, debe, haber, descripcion)
+                       VALUES (%s,%s,%s,%s,%s,%s)""", (id_asiento, cuenta, f["id"] if f else None, d, h, desc))
+
+
 # ---------------------------------------------------------------- esquema
 def asegurar_esquema():
     conn = _conn()
@@ -248,6 +338,7 @@ def asegurar_esquema():
                 cur.execute("GRANT ALL ON SEQUENCE tarjetas_acreditaciones_id_seq TO cbc_app")
             except Exception:
                 pass
+            _crear_cuentas(cur)
         conn.commit()
     finally:
         conn.close()
@@ -378,5 +469,39 @@ def nuevo_feriado(f: FeriadoIn):
             nid = cur.fetchone()["id"]
         conn.commit()
         return {"id": nid}
+    finally:
+        conn.close()
+
+
+# ---------------------------------------------------------------- devengamiento de turnos ya cerrados
+@router.post("/tarjetas/devengar_turnos")
+def devengar_turnos():
+    """Agrega el devengamiento de aranceles al asiento de cada turno contabilizado que todavía
+    no lo tiene (los cerrados antes del 14-12-2026). No duplica: si el asiento ya lo tiene, lo saltea."""
+    conn = _conn()
+    try:
+        with conn.cursor() as cur:
+            cur.execute("SELECT id FROM plan_de_cuentas WHERE nombre = %s", (CTA_A_DESCONTAR,))
+            reg = cur.fetchone()
+            if not reg:
+                raise HTTPException(500, "Falta la cuenta Aranceles devengados a descontar")
+            cur.execute("""SELECT t.* FROM turnos_caja t
+                           WHERE t.estado = 'CONTABILIZADO' AND t.id_asiento IS NOT NULL
+                             AND NOT EXISTS (SELECT 1 FROM asiento_lineas al
+                                             WHERE al.id_asiento = t.id_asiento AND al.id_cuenta = %s)
+                           ORDER BY t.fecha, t.caja""", (reg["id"],))
+            turnos = cur.fetchall()
+            hechos, normales, anticipados = 0, 0.0, 0.0
+            for t in turnos:
+                etiqueta = f"Turno {t['fecha']} caja {t['caja']} ({t.get('turno') or ''})"
+                lineas = lineas_devengamiento(cur, t, etiqueta)
+                if not lineas:
+                    continue
+                _insertar_lineas(cur, t["id_asiento"], lineas)
+                hechos += 1
+                normales += sum(l[1] for l in lineas if l[0] == CTA_NORMALES)
+                anticipados += sum(l[1] for l in lineas if l[0] == CTA_ANTICIPADOS)
+        conn.commit()
+        return {"turnos": hechos, "aranceles_normales": _r(normales), "aranceles_pagos_anticipados": _r(anticipados)}
     finally:
         conn.close()

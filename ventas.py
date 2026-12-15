@@ -355,6 +355,10 @@ def _contabilizar(cur, id_turno):
     cur.execute("SELECT * FROM turnos_caja_anexos WHERE id_turno = %s ORDER BY id", (id_turno,))
     anexos = cur.fetchall()
     calc = calcular_turno(cur, t, anexos)
+    # Devengamiento de aranceles de tarjetas en el mes de la venta (MANUAL, Fórmulas 1)
+    import tarjetas
+    for c, d, h, desc in tarjetas.lineas_devengamiento(cur, t, calc["etiqueta"]):
+        calc["lineas"].append({"cuenta": c, "debe": d, "haber": h, "descripcion": desc})
     fecha = t["fecha"]
     cur.execute("INSERT INTO asientos (tipo_origen, descripcion, fecha) VALUES (%s, %s, %s) RETURNING id",
                 ("VENTAS_TURNO", calc["etiqueta"], fecha))
