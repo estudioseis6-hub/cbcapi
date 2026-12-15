@@ -688,6 +688,9 @@ entró al CBC ("Ingre. x Vtas.") tiene que coincidir con el rendido en efectivo 
   los fondos activos (hoy solo los de 10 códigos fijos).
 - Comparar empresas entre sí (balance comparativo): consulta especial que mire varias empresas.
 
+## Signo de las cuentas de ingreso en el Balance (14-12-2026)
+- La pantalla de Balance muestra en positivo las cuentas de resultado con signo "HABER" en el plan de cuentas. Ventas Turno Día, Ventas Turno Noche, Diferencias de Adición, Errores de Cobro e Ina no lo tenían y las ventas se veían entre paréntesis. Se les puso "HABER" el 14-12-2026 (los asientos no cambian; el total de resultados se calcula igual). Toda cuenta de ingreso nueva tiene que crearse con signo "HABER".
+
 ## Pendiente importante — IVA de ventas según ARCA (Emi, 14-12-2026)
 - Hoy el CBC calcula IVA e INA con lo que declara la cajera como facturado (Fact. B + A + NC + anulaciones). El balance de Emi toma lo facturado de ARCA ("Mis comprobantes emitidos", Facturas menos Notas de crédito), que es lo que va a la DDJJ de IVA.
 - Caso noviembre 2025 (Tavlon): ARCA 11.160.601,49 (83 Facturas B, PV 3, nros. 4 a 86 sin saltos, sin NC) contra 11.962.100 declarados por las cajeras (801.498,51 de más). Coinciden 18, 19, 27 y 29; corrimientos de fecha que se compensan (25/26 por 207.000; 23, 24 y 28); el 20, 21 y 22 se declararon como facturados 496.500, 339.500 y 359.500 que no están en ARCA. El 15/11 hay una Factura B de 1.000 (era una venta real, no una prueba del posnet: la cajera no la cargó como venta y quedó como sobrante).
