@@ -319,6 +319,29 @@ def asegurar_esquema():
                 ALTER TABLE tarjetas_acreditaciones ENABLE ROW LEVEL SECURITY;
             """)
             cur.execute("""
+                -- Lo que dice Payway (resumen mensual), por venta, tarjeta y fecha de pago. Es la verdad:
+                -- donde existe, la planilla usa esto y no lo que cargó la cajera (Emi, 16-12-2026).
+                CREATE TABLE IF NOT EXISTS tarjetas_payway (
+                    id serial PRIMARY KEY,
+                    empresa_id int NOT NULL DEFAULT current_setting('app.empresa')::int,
+                    fecha_venta date NOT NULL,
+                    fecha_pago date NOT NULL,
+                    tarjeta text NOT NULL,
+                    lote text,
+                    credito numeric NOT NULL DEFAULT 0,
+                    debito numeric NOT NULL DEFAULT 0,
+                    propinas numeric NOT NULL DEFAULT 0,
+                    arancel numeric NOT NULL DEFAULT 0,
+                    cobro_anticipado numeric NOT NULL DEFAULT 0,
+                    iva numeric NOT NULL DEFAULT 0,
+                    percepcion_iva numeric NOT NULL DEFAULT 0,
+                    retencion_iibb numeric NOT NULL DEFAULT 0,
+                    creado timestamp DEFAULT now(),
+                    UNIQUE (empresa_id, fecha_venta, fecha_pago, tarjeta)
+                );
+                ALTER TABLE tarjetas_payway ENABLE ROW LEVEL SECURITY;
+            """)
+            cur.execute("""
                 CREATE TABLE IF NOT EXISTS tarjetas_parametros (
                     id serial PRIMARY KEY,
                     empresa_id int NOT NULL DEFAULT current_setting('app.empresa')::int,
@@ -337,7 +360,7 @@ def asegurar_esquema():
                 ALTER TABLE tarjetas_parametros ENABLE ROW LEVEL SECURITY;
                 ALTER TABLE tarjetas_feriados ENABLE ROW LEVEL SECURITY;
             """)
-            for tabla in ("tarjetas_parametros", "tarjetas_feriados"):
+            for tabla in ("tarjetas_parametros", "tarjetas_feriados", "tarjetas_payway"):
                 cur.execute(f"DROP POLICY IF EXISTS por_empresa ON {tabla}")
                 cur.execute(f"""CREATE POLICY por_empresa ON {tabla}
                                USING (empresa_id = current_setting('app.empresa', true)::int)
@@ -379,14 +402,70 @@ def lotes(desde: str, hasta: str):
             cur.execute("SELECT fecha, tarjeta, importe FROM tarjetas_acreditaciones WHERE fecha BETWEEN %s AND %s",
                         (d0, h1))
             acr = cur.fetchall()
+            cur.execute("SELECT min(fecha_venta) AS a, max(fecha_venta) AS b FROM tarjetas_payway")
+            rango = cur.fetchone()
+            cur.execute("SELECT * FROM tarjetas_payway WHERE fecha_venta BETWEEN %s AND %s ORDER BY fecha_venta", (d0, hasta))
+            payway = cur.fetchall()
             P = leer_parametros(cur)
         conn.commit()
     finally:
         conn.close()
     filas = confirmar(filas_desde_turnos(turnos, P), acr)
+    if rango and rango["a"]:
+        # Los días que cubren los resúmenes de Payway salen de Payway; el resto, del turno.
+        filas = [f for f in filas if not (rango["a"].isoformat() <= f["fv"] <= rango["b"].isoformat())]
+        filas += [_fila_payway(p) for p in payway]
     filas.sort(key=lambda r: (r["fv"], ["Visa", "Master", "Amex", "Otras"].index(r["tj"])
                               if r["tj"] in ("Visa", "Master", "Amex", "Otras") else 9, r["fa"] or ""))
     return {"filas": filas}
+
+
+def _fila_payway(p):
+    C, D, Pr = _r(p["credito"]), _r(p["debito"]), _r(p["propinas"])
+    ar, cf, iva, pe, ib = (_r(p[k]) for k in ("arancel", "cobro_anticipado", "iva", "percepcion_iva", "retencion_iibb"))
+    neto = _r(C + D + Pr - ar - cf - iva - pe - ib)
+    fa = p["fecha_pago"].isoformat()
+    return {"fv": p["fecha_venta"].isoformat(), "tj": p["tarjeta"], "fa_calc": fa, "fa": fa, "C": C, "D": D, "P": Pr,
+            "ar": ar, "cf": cf, "iva": iva, "pe": pe, "ib": ib, "nc": neto, "banco": neto, "conf": True,
+            "lote": p["lote"], "fuente": "PAYWAY"}
+
+
+class PaywayIn(BaseModel):
+    fecha_venta: str
+    fecha_pago: str
+    tarjeta: str
+    lote: Optional[str] = None
+    credito: float = 0
+    debito: float = 0
+    propinas: float = 0
+    arancel: float = 0
+    cobro_anticipado: float = 0
+    iva: float = 0
+    percepcion_iva: float = 0
+    retencion_iibb: float = 0
+
+
+@router.post("/tarjetas/payway")
+def cargar_payway(items: List[PaywayIn]):
+    """Carga lo que dicen los resúmenes de Payway. Reemplaza todo lo que hubiera entre la primera y
+    la última fecha de venta recibidas. No genera asientos: solo alimenta la planilla."""
+    if not items:
+        raise HTTPException(400, "Sin datos")
+    fechas = [date.fromisoformat(i.fecha_venta) for i in items]
+    conn = _conn()
+    try:
+        with conn.cursor() as cur:
+            cur.execute("DELETE FROM tarjetas_payway WHERE fecha_venta BETWEEN %s AND %s", (min(fechas), max(fechas)))
+            for i in items:
+                cur.execute("""INSERT INTO tarjetas_payway (fecha_venta, fecha_pago, tarjeta, lote, credito, debito, propinas,
+                                   arancel, cobro_anticipado, iva, percepcion_iva, retencion_iibb)
+                               VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)""",
+                            (i.fecha_venta, i.fecha_pago, i.tarjeta, i.lote, i.credito, i.debito, i.propinas, i.arancel,
+                             i.cobro_anticipado, i.iva, i.percepcion_iva, i.retencion_iibb))
+        conn.commit()
+        return {"ok": True, "filas": len(items)}
+    finally:
+        conn.close()
 
 
 class AcreditacionIn(BaseModel):

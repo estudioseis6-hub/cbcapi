@@ -27,6 +27,7 @@ DE_EMPRESA = [
     "liquidacion_detalle", "liquidaciones",
     "operaciones", "operaciones_items", "reimputaciones", "saldos_iniciales",
     "turnos_caja", "turnos_caja_anexos", "ventas_config", "titulares_empresa", "tarjetas_acreditaciones",
+    "tarjetas_payway",
 ]
 
 # Restricciones de "no repetir" que pasan a valer dentro de cada empresa
