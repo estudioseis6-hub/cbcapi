@@ -357,12 +357,22 @@ de fantasía es el que se ve arriba. **El convenio y el corte patrimonial los de
   - *Propinas cobradas con tarjeta*: la línea de propinas del cierre de lote (dato declarado, auditable).
     Asiento: Debe Tarj. Pend. Acreditación / Haber Propinas Cobradas Pend. de Distribución (deuda con
     el personal). No toca ventas, IVA ni INA.
-  - **QR (Emi, 16-12-2026):** renglón propio debajo de "Otras tarjetas" (campo `qr` del turno). Suma en lo
-    rendido y en el asiento va a Tarj. Pend. Acreditación, como las tarjetas, con su arancel (0,8% + IVA +
-    ret. IIBB, sin percepción). En la planilla de tarjetas sale del turno hasta que se carga el banco. En el
-    Resumen mensual suma en "OTRAS T.", porque esa hoja no tiene columna QR. En los cierres de
-    Google se escribe sumado en "OTRAS T." de la hoja Caja (el QR queda aparte en la hoja Cierres); la fuente
-    de esa pantalla es cbcfront/google/cierre-google.jsx, con el comando para compilar cierre-turno.js.
+  - **Medios electrónicos por terminal (Emi, 16-12-2026):** un cuadro con los medios de pago en filas (Visa
+    crédito, Visa débito, Mastercard, Maestro, Amex, Otras tarjetas, QR) y una columna por empresa de posnet,
+    aunque el local tenga varios aparatos de la misma. Cada campo acepta sumas con "+" (un importe por aparato)
+    y guarda los sumandos. "Total posnet" se compara con los cierres de lote; abajo va lo que no pasa por el
+    posnet (MP QR impreso, Rappi/PedidosYa, otras apps, transferencias) con "Total sin posnet". Regla: cada
+    número va según de dónde lo lee la cajera, no según cómo pagó el cliente.
+  - Vocabulario: *medio de pago* (con qué paga el cliente), *terminal* (la empresa del posnet), *cuenta de
+    acreditación* (el fondo donde entra), *arancel* y *plazo de acreditación*: estos tres dependen del cruce
+    medio × terminal. Pendiente: hoy todo lo cobrado con posnet va a Tarj. Pend. Acreditación con las
+    condiciones de Payway, también lo de otras terminales.
+  - Datos: los nombres de las columnas salen de Configuración → Ventas y cajas (clave `terminales`; por defecto
+    Terminal 1 y Terminal 2; en Google todavía son siempre esos). El detalle queda en `terminales` del turno
+    ({"1|visa_c": "120.000+80.000"}) y la suma en las columnas de siempre (visa_c… y `qr`). Los turnos
+    anteriores se muestran enteros en la Terminal 1.
+  - El QR en el Resumen mensual y en la hoja Caja de Google suma en "OTRAS T.", porque no tienen columna QR. La
+    pantalla de Google se compila desde cbcfront/google/cierre-google.jsx (el comando está en el archivo).
   - *Propinas pagadas en efectivo*: es el egreso (Debe Propinas Cobradas Pend. / Haber efectivo) y sí
     cuenta en la rendición. Es opcional: lo no pagado queda como deuda hasta que un pago la cancele.
     La cuenta de propinas no se ofrece en "Salidas de la caja", para no cargar el pago dos veces.

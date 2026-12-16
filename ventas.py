@@ -74,6 +74,7 @@ _CUENTAS = {
 _CONFIG_DEFAULT = {
     # Lo que en el subdiario estaba en la hoja Inicio. Las listas van como JSON.
     "cajas": '[{"caja": 1, "turno": "Dia"}, {"caja": 2, "turno": "Noche"}]',
+    "terminales": '["Terminal 1", "Terminal 2"]',   # una columna del cierre por empresa de posnet
     "adicionistas": "[]",          # cajeros habilitados
     "autorizados_cc": "[]",        # autorizados a consumir en cuenta corriente (deudores)
     "ifq": "0.7",                  # IFQ (Inicio J17)
@@ -138,6 +139,7 @@ def asegurar_esquema():
                 CREATE INDEX IF NOT EXISTS turnos_caja_anexos_turno ON turnos_caja_anexos(id_turno);
                 ALTER TABLE turnos_caja_anexos ADD COLUMN IF NOT EXISTS id_cashflow_existente int;
                 ALTER TABLE turnos_caja ADD COLUMN IF NOT EXISTS arqueo jsonb;
+                ALTER TABLE turnos_caja ADD COLUMN IF NOT EXISTS terminales jsonb;
                 ALTER TABLE turnos_caja ADD COLUMN IF NOT EXISTS qr numeric DEFAULT 0;
                 CREATE TABLE IF NOT EXISTS ventas_config (clave text PRIMARY KEY, valor text);
                 CREATE TABLE IF NOT EXISTS turnos_caja_anulados (
@@ -502,6 +504,7 @@ class TurnoIn(BaseModel):
     usd_cotizacion: float = 0
     pax: Optional[int] = None
     observaciones: Optional[str] = None
+    terminales: Optional[dict] = None   # {"1|visa_c": "120.000+80.000"}: lo que suma cada medio, por terminal
     arqueo: Optional[dict] = None       # {"20000": 3, "10000": 5, ...} cantidad de billetes
     origen: Optional[str] = "PANTALLA"
     anexos: List[AnexoIn] = []
@@ -534,7 +537,8 @@ def _guardar(cur, t: TurnoIn):
         cur.execute(f"INSERT INTO turnos_caja (fecha, caja, {', '.join(_CAMPOS)}) VALUES (%s, %s, {', '.join(['%s'] * len(_CAMPOS))}) RETURNING id",
                     [fecha, t.caja] + vals)
         id_turno = cur.fetchone()["id"]
-    cur.execute("UPDATE turnos_caja SET arqueo = %s WHERE id = %s", (json.dumps(t.arqueo) if t.arqueo else None, id_turno))
+    cur.execute("UPDATE turnos_caja SET arqueo = %s, terminales = %s WHERE id = %s",
+                (json.dumps(t.arqueo) if t.arqueo else None, json.dumps(t.terminales) if t.terminales else None, id_turno))
     for a in t.anexos:
         cur.execute("""INSERT INTO turnos_caja_anexos (id_turno, tipo, concepto, id_cuenta, id_titular, nombre, importe,
                        importe_original, porcentaje, fecha_evento, id_cashflow_existente) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)""",
