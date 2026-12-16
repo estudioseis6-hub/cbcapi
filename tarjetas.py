@@ -410,11 +410,24 @@ def lotes(desde: str, hasta: str):
         conn.commit()
     finally:
         conn.close()
-    filas = confirmar(filas_desde_turnos(turnos, P), acr)
     if rango and rango["a"]:
-        # Los días que cubren los resúmenes de Payway salen de Payway; el resto, del turno.
-        filas = [f for f in filas if not (rango["a"].isoformat() <= f["fv"] <= rango["b"].isoformat())]
-        filas += [_fila_payway(p) for p in payway]
+        # Los días que cubren los resúmenes de Payway salen de Payway; el resto, del turno. Lo que
+        # Payway ya explicó de cada depósito se descuenta, para no asignarlo otra vez.
+        turnos = [t for t in turnos if not (rango["a"] <= t["fecha"] <= rango["b"])]
+        de_payway = [_fila_payway(p) for p in payway]
+        explicado = {}
+        for f in de_payway:
+            explicado[(f["fa"], f["tj"])] = explicado.get((f["fa"], f["tj"]), 0) + f["nc"]
+        pendientes = []
+        for x in acr:
+            resto = _r(float(x["importe"]) - explicado.pop((x["fecha"].isoformat(), x["tarjeta"]), 0))
+            if resto > 1 and x["fecha"] > rango["a"]:
+                pendientes.append({**x, "importe": resto})
+            elif x["fecha"] <= rango["a"]:
+                pendientes.append(x)
+        filas = confirmar(filas_desde_turnos(turnos, P), pendientes) + de_payway
+    else:
+        filas = confirmar(filas_desde_turnos(turnos, P), acr)
     filas.sort(key=lambda r: (r["fv"], ["Visa", "Master", "Amex", "Otras"].index(r["tj"])
                               if r["tj"] in ("Visa", "Master", "Amex", "Otras") else 9, r["fa"] or ""))
     return {"filas": filas}
