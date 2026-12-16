@@ -371,7 +371,7 @@ de fantasía es el que se ve arriba. **El convenio y el corte patrimonial los de
     "Terminal 1 / 2"). Se configuran en el CBC en Configuración → Ventas y cajas → Posnet (clave `terminales`) y en
     Google en la hoja Inicio, lista POSNET debajo de CAJAS (editable por administración), con desplegables. El lugar es
     fijo: columna 1 = Payway o Getnet (AN25), columna 2 = MP (AN27), aunque el cliente tenga una sola. Sin configurar,
-    una sola columna "Posnet".
+    aparecen las dos: "Posnet" y "Posnet MP".
     El detalle queda en `terminales` del turno
     ({"1|visa_c": "120.000+80.000"}) y la suma en las columnas de siempre (visa_c… y `qr`). Los turnos
     anteriores se muestran enteros en la primera columna.
