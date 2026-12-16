@@ -13,7 +13,9 @@
 #    (lo mismo que la columna TOTAL de la Caja del subdiario).
 #  - Propinas (criterio de Emi, 8-12-2026): se cobran por un canal aparte del posnet y NO
 #    estan dentro de la venta ni de la rendicion. Las cobradas (linea "propinas" del cierre
-#    de lote) van Debe Tarj. Pend. Acreditacion / Haber "Propinas Cobradas Pendientes de
+#    de lote) van Debe "Propinas a Cobrar" (activo: las debe Payway) / Haber "Propinas del
+#    Personal" (pasivo), y lo que se le paga de la caja va a "Pagos de Propinas" (Emi, 15-12-2026).
+#    Antes iban a Tarj. Pend. Acreditacion / "Propinas Cobradas Pendientes de
 #    Distribucion" (deuda con el personal). Lo que la cajera paga en efectivo (anexo
 #    PROPINAS_PAGADAS) va Debe esa cuenta / Haber efectivo y si cuenta en la rendicion.
 #    El pago es opcional: lo no pagado queda como deuda hasta que otro pago la cancele.
@@ -60,11 +62,11 @@ _CUENTAS = {
     "IVA_DEBITO_FISCAL": ("Iva Debito Fiscal", None),
     "INA": ("Ina", None),
     "TARJETAS_PEND_ACREDITACION": ("Tarj. Credit. Pend. Acreditacion", None),
-    "PROPINAS_PEND": ("Propinas Cobradas Pendientes de Distribución", None),
+    "PROPINAS_PEND": ("Propinas del Personal", None),
     "OTROS_CREDITOS": ("Otros Creditos Corrientes", None),
     "CUENTA_SIN_DEFINIR": ("Cuenta sin Definir", None),
     "DEUDORES_VENTAS": ("Deudores por Ventas", "Otros Creditos Corrientes"),
-    "SENAS_ADELANTO": ("Señas Cobradas por Adelantado", "Propinas Cobradas Pendientes de Distribución"),
+    "SENAS_ADELANTO": ("Señas Cobradas por Adelantado", None),
     "DIF_ADICION": ("Diferencias de Adición", "Comisiones Tarjetas de Crédito"),
     "ERRORES_COBRO": ("Errores de Cobro", "Diferencias de Adición"),
 }
@@ -173,9 +175,57 @@ def asegurar_esquema():
                     VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,true,%s)
                 """, (m["niv1"], m["niv1_desc"], m["niv2"], m["niv2_desc"], m["niv3"], m["niv3_desc"],
                       m["niv4"], m["niv4_desc"], m["niv5"], m["niv5_desc"], niv6, nombre, nombre, id_codigo, codigo))
+            _cuentas_propinas(cur)
         conn.commit()
     finally:
         conn.close()
+
+
+def _cuentas_propinas(cur):
+    """Propinas con tarjeta en el Balance (Emi, 15-12-2026): en el activo "Propinas a Cobrar" (lo que
+    debe Payway) y en el pasivo el bloque "Propinas a Pagar" = Propinas del Personal - Pagos de
+    Propinas. Corre una sola vez: reubica y renombra la cuenta que ya existía y crea las otras dos."""
+    cur.execute("SELECT 1 FROM plan_de_cuentas WHERE codigo_interno = 'PROPINAS_COBRAR'")
+    if cur.fetchone():
+        return
+    cur.execute("""SELECT * FROM plan_de_cuentas WHERE codigo_interno = 'PROPINAS_PEND'
+                   OR nombre = 'Propinas Cobradas Pendientes de Distribución' ORDER BY id LIMIT 1""")
+    p = cur.fetchone()
+    cur.execute("SELECT * FROM plan_de_cuentas WHERE codigo_interno = 'TARJETAS_PEND_ACREDITACION'")
+    tp = cur.fetchone()
+    if not p or not tp:
+        return
+
+    def crear(m, n5, d5, n6, nombre, codigo):
+        cur.execute("""INSERT INTO plan_de_cuentas (niv1, niv1_desc, niv2, niv2_desc, niv3, niv3_desc, niv4, niv4_desc,
+                           niv5, niv5_desc, niv6, niv6_desc, nombre, id_codigo, activo, moneda, codigo_interno)
+                       VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,true,'ARS',%s)""",
+                    (m["niv1"], m["niv1_desc"], m["niv2"], m["niv2_desc"], m["niv3"], m["niv3_desc"], m["niv4"], m["niv4_desc"],
+                     n5, d5, n6, nombre, nombre, f'{m["niv1"]}.{m["niv2"]}.{m["niv3"]}.{m["niv4"]}.{n5}.{n6}.', codigo))
+
+    # Pasivo: bloque propio dentro de Otros Pasivos Corrientes
+    cur.execute("SELECT MAX(niv5) + 1 AS n FROM plan_de_cuentas WHERE niv1=%s AND niv2=%s AND niv3=%s AND niv4=%s",
+                (p["niv1"], p["niv2"], p["niv3"], p["niv4"]))
+    n5 = cur.fetchone()["n"]
+    nuevo = "Propinas del Personal"
+    cur.execute("""UPDATE plan_de_cuentas SET niv5=%s, niv5_desc='Propinas a Pagar', niv6=1, niv6_desc=%s, nombre=%s,
+                       id_codigo=%s, codigo_interno='PROPINAS_PEND' WHERE id=%s""",
+                (n5, nuevo, nuevo, f'{p["niv1"]}.{p["niv2"]}.{p["niv3"]}.{p["niv4"]}.{n5}.1.', p["id"]))
+    cur.execute("UPDATE asiento_lineas SET cuenta_patrimonial = %s WHERE id_cuenta = %s", (nuevo, p["id"]))
+    cur.execute("UPDATE cashflow SET cod_cuenta = %s WHERE cod_cuenta = %s", (nuevo, p["nombre"]))
+    crear(p, n5, "Propinas a Pagar", 2, "Pagos de Propinas", "PROPINAS_PAGOS")
+
+    # Activo: debajo de Tarjetas pendientes y su regularizadora (las que siguen corren un lugar)
+    cur.execute("""SELECT id, niv6, codigo_interno FROM plan_de_cuentas
+                   WHERE niv1=%s AND niv2=%s AND niv3=%s AND niv4=%s AND niv5=%s ORDER BY niv6 DESC""",
+                (tp["niv1"], tp["niv2"], tp["niv3"], tp["niv4"], tp["niv5"]))
+    hermanas = cur.fetchall()
+    lugar = max([tp["niv6"]] + [h["niv6"] for h in hermanas if h["codigo_interno"] == "ARANCELES_A_DESCONTAR"]) + 1
+    base = f'{tp["niv1"]}.{tp["niv2"]}.{tp["niv3"]}.{tp["niv4"]}.{tp["niv5"]}.'
+    for h in hermanas:
+        if h["niv6"] >= lugar:
+            cur.execute("UPDATE plan_de_cuentas SET niv6=%s, id_codigo=%s WHERE id=%s", (h["niv6"] + 1, f'{base}{h["niv6"] + 1}.', h["id"]))
+    crear(tp, tp["niv5"], tp["niv5_desc"], lugar, "Propinas a Cobrar", "PROPINAS_COBRAR")
 
 
 # ---------------------------------------------------------------- helpers
@@ -292,7 +342,7 @@ def calcular_turno(cur, t, anexos):
     if ina:
         lineas.append((nombre("INA"), 0, ina, etiqueta)) if ina > 0 else lineas.append((nombre("INA"), -ina, 0, etiqueta))
     if propinas:
-        lineas.append((nombre("TARJETAS_PEND_ACREDITACION"), propinas, 0, f"{etiqueta} - propinas cobradas con tarjeta"))
+        lineas.append((nombre("PROPINAS_COBRAR"), propinas, 0, f"{etiqueta} - propinas cobradas con tarjeta"))
         lineas.append((nombre("PROPINAS_PEND"), 0, propinas, f"{etiqueta} - propinas cobradas con tarjeta"))
 
     # Gastos pagados con la caja del turno
@@ -303,11 +353,13 @@ def calcular_turno(cur, t, anexos):
             continue
         cuenta = sin_definir
         if a["tipo"] == "PROPINAS_PAGADAS":
-            cuenta = nombre("PROPINAS_PEND")
+            cuenta = nombre("PROPINAS_PAGOS")
         elif a.get("id_cuenta"):
             cur.execute("SELECT nombre FROM plan_de_cuentas WHERE id = %s", (a["id_cuenta"],))
             f = cur.fetchone()
             cuenta = f["nombre"] if f else sin_definir
+            if cuenta == nombre("PROPINAS_PEND"):   # turnos migrados: la propina pagada vino como gasto
+                cuenta = nombre("PROPINAS_PAGOS")
         quien = (a.get("nombre") or "").strip()
         desc = f"{etiqueta} - {quien + ' - ' if quien else ''}{a.get('concepto') or ('propinas pagadas al personal' if a['tipo'] == 'PROPINAS_PAGADAS' else 'gasto de caja')}"
         cta_ef = _cuenta_fondo(cur, cfg["fondo_efectivo"])
@@ -1084,5 +1136,113 @@ def regenerar_asientos(desde: str, hasta: str, aplicar: bool = False):
             conn.rollback()
         return {"aplicado": aplicar, "turnos": len(turnos), "iguales": iguales, "cambiados": len(cambiados),
                 "salteados_por_fondos": salteados, "total_por_cuenta": total, "detalle": cambiados}
+    finally:
+        conn.close()
+
+
+# ---------------------------------------------------------------- separar las propinas de lo ya cargado
+class PropinaAcreditadaIn(BaseModel):
+    fecha: str
+    importe: float
+
+
+class SepararPropinasIn(BaseModel):
+    acreditaciones: List[PropinaAcreditadaIn] = []   # propinas que Payway depositó, por fecha de pago
+    aplicar: bool = False
+
+
+@router.post("/propinas/separar")
+def separar_propinas(e: SepararPropinasIn):
+    """Lleva los asientos ya cargados al esquema del 15-12-2026, sin tocar fondos ni resultados:
+      1. Turnos: la propina cobrada pasa de Tarj. Pendientes a Propinas a Cobrar.
+      2. Turnos: la propina pagada de la caja pasa a Pagos de Propinas.
+      3. Acreditaciones del banco: la parte de propinas baja Propinas a Cobrar y no Tarj. Pendientes.
+    No duplica (lo ya separado se saltea). Sin aplicar=true solo informa."""
+    conn = _conn()
+    try:
+        with conn.cursor() as cur:
+            cur.execute("SELECT pg_try_advisory_xact_lock(7340023) AS ok")
+            if not cur.fetchone()["ok"]:
+                raise HTTPException(409, "Ya se están separando; esperá a que termine.")
+            tp, cob = _cuenta(cur, "TARJETAS_PEND_ACREDITACION"), _cuenta(cur, "PROPINAS_COBRAR")
+            per, pag = _cuenta(cur, "PROPINAS_PEND"), _cuenta(cur, "PROPINAS_PAGOS")
+            ids = [tp["id"], cob["id"], per["id"], pag["id"]]
+
+            def saldos():
+                cur.execute("""SELECT p.nombre, COALESCE(SUM(al.debe - al.haber), 0) AS s
+                               FROM asiento_lineas al JOIN asientos a ON a.id = al.id_asiento AND a.anulado = false
+                               JOIN plan_de_cuentas p ON p.id = al.id_cuenta
+                               WHERE al.id_cuenta = ANY(%s) GROUP BY p.nombre""", (ids,))
+                return {x["nombre"]: _r(x["s"]) for x in cur.fetchall()}
+            antes = saldos()
+
+            cur.execute("""SELECT t.fecha, t.caja, t.propinas_tarjeta, al.id, al.id_asiento, al.id_cuenta, al.debe, al.haber, al.descripcion
+                           FROM turnos_caja t JOIN asiento_lineas al ON al.id_asiento = t.id_asiento
+                           WHERE t.estado = 'CONTABILIZADO' AND al.id_cuenta = ANY(%s) ORDER BY al.id""", (ids,))
+            por = {}
+            for x in cur.fetchall():
+                por.setdefault(x["id_asiento"], []).append(x)
+            cobradas, pagadas, sin_linea, con_pago = [], [], [], []
+            for ida, ls in por.items():
+                prop = _r(ls[0]["propinas_tarjeta"])
+                if prop and not any(l["id_cuenta"] == cob["id"] for l in ls):
+                    cand = [l for l in ls if l["id_cuenta"] == tp["id"] and _r(l["debe"]) == prop]
+                    cand.sort(key=lambda l: ("propina" not in (l["descripcion"] or "").lower(), -l["id"]))
+                    if cand:
+                        cobradas.append(cand[0])
+                    else:
+                        sin_linea.append({"fecha": str(ls[0]["fecha"]), "caja": ls[0]["caja"], "propinas": prop})
+                mias = [l for l in ls if l["id_cuenta"] == per["id"] and _r(l["debe"]) > 0]
+                pagadas += mias
+                if mias:
+                    con_pago.append(ida)
+            if cobradas:
+                cur.execute("UPDATE asiento_lineas SET id_cuenta=%s, cuenta_patrimonial=%s WHERE id = ANY(%s)",
+                            (cob["id"], cob["nombre"], [l["id"] for l in cobradas]))
+            if pagadas:
+                cur.execute("UPDATE asiento_lineas SET id_cuenta=%s, cuenta_patrimonial=%s WHERE id = ANY(%s)",
+                            (pag["id"], pag["nombre"], [l["id"] for l in pagadas]))
+                cur.execute("UPDATE cashflow SET cod_cuenta=%s WHERE cod_cuenta=%s AND id_asiento = ANY(%s) AND importe < 0",
+                            (pag["nombre"], per["nombre"], con_pago))
+
+            cur.execute("""SELECT a.id AS ida, a.fecha, al.id, al.haber, al.descripcion,
+                                  EXISTS (SELECT 1 FROM asiento_lineas x WHERE x.id_asiento = a.id AND x.id_cuenta = %s) AS hecha
+                           FROM asientos a JOIN asiento_lineas al ON al.id_asiento = a.id AND al.id_cuenta = %s AND al.haber > 0
+                           WHERE a.tipo_origen = 'MOVIMIENTO_MANUAL' AND a.anulado = false
+                           ORDER BY a.fecha, al.haber DESC""", (cob["id"], tp["id"]))
+            dias = {}
+            for x in cur.fetchall():
+                dias.setdefault(str(x["fecha"]), []).append(x)
+            hechas, sin_acr, ya = 0, [], 0
+            total_acr = 0.0
+            for a in e.acreditaciones:
+                imp, ls = _r(a.importe), dias.get(a.fecha, [])
+                if any(l["hecha"] for l in ls):
+                    ya += 1
+                    continue
+                if not ls or _r(ls[0]["haber"]) < imp or imp <= 0:
+                    sin_acr.append({"fecha": a.fecha, "propinas": imp, "acreditado": _r(ls[0]["haber"]) if ls else None})
+                    continue
+                l = ls[0]
+                resto = _r(_r(l["haber"]) - imp)
+                if resto:
+                    cur.execute("UPDATE asiento_lineas SET haber = %s WHERE id = %s", (resto, l["id"]))
+                    cur.execute("""INSERT INTO asiento_lineas (id_asiento, cuenta_patrimonial, id_cuenta, debe, haber, descripcion)
+                                   VALUES (%s,%s,%s,0,%s,%s)""", (l["ida"], cob["nombre"], cob["id"], imp, f"{l['descripcion']} - propinas"))
+                else:
+                    cur.execute("UPDATE asiento_lineas SET id_cuenta=%s, cuenta_patrimonial=%s WHERE id=%s", (cob["id"], cob["nombre"], l["id"]))
+                hechas += 1
+                total_acr = _r(total_acr + imp)
+            despues = saldos()
+            if abs(sum(antes.values()) - sum(despues.values())) >= 0.01:
+                raise HTTPException(500, "La suma de las cuentas cambió: no se aplicó nada")
+        if e.aplicar:
+            conn.commit()
+        else:
+            conn.rollback()
+        return {"aplicado": e.aplicar, "turnos_cobradas": len(cobradas), "cobradas": _r(sum(float(l["debe"]) for l in cobradas)),
+                "lineas_pagadas": len(pagadas), "pagadas": _r(sum(float(l["debe"]) for l in pagadas)),
+                "acreditaciones": hechas, "acreditado": total_acr, "ya_separadas": ya,
+                "turnos_sin_linea": sin_linea, "sin_acreditacion": sin_acr, "antes": antes, "despues": despues}
     finally:
         conn.close()

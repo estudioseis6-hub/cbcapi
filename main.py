@@ -686,6 +686,7 @@ class AcreditacionTarjetasIn(BaseModel):
     fecha: str
     id_fondo: int
     importe: float
+    propinas: float = 0   # parte del importe que son propinas (el banco y Payway la informan aparte)
 
 @app.post("/acreditacion_tarjetas")
 def crear_acreditacion_tarjetas(a: AcreditacionTarjetasIn):
@@ -697,6 +698,9 @@ def crear_acreditacion_tarjetas(a: AcreditacionTarjetasIn):
             fecha = date.fromisoformat(a.fecha)
             confirmado = fecha <= date.today()
             monto = abs(a.importe)
+            propinas = round(abs(a.propinas or 0), 2)
+            if propinas > monto:
+                raise HTTPException(400, "Las propinas no pueden ser más que el importe acreditado.")
             detalle = f"Acreditación de tarjetas (${monto:,.1f})"
             id_asiento = _crear_asiento(cur, "MOVIMIENTO_MANUAL", detalle, fecha)
             cur.execute("SELECT nombre, cuenta_patrimonial FROM fondos WHERE id = %s", (a.id_fondo,))
@@ -708,8 +712,8 @@ def crear_acreditacion_tarjetas(a: AcreditacionTarjetasIn):
             # Entra plata al banco (Debe) / se cancela el crédito pendiente (Haber).
             _agregar_lineas_asiento(cur, id_asiento, [
                 (cuenta_fondo, monto, 0, detalle),
-                (_cuenta(cur, "TARJETAS_PEND_ACREDITACION"), 0, monto, detalle),
-            ])
+            ] + ([(_cuenta(cur, "TARJETAS_PEND_ACREDITACION"), 0, round(monto - propinas, 2), detalle)] if monto - propinas >= 0.01 else [])
+              + ([(_cuenta(cur, "PROPINAS_COBRAR"), 0, propinas, f"{detalle} - propinas")] if propinas else []))
             cur.execute("""
                 INSERT INTO cashflow (mes, fecha, id_titular, cod_cuenta, detalle, importe, id_fondo, confirmado, id_asiento)
                 VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
