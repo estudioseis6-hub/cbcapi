@@ -367,10 +367,13 @@ de fantasía es el que se ve arriba. **El convenio y el corte patrimonial los de
     acreditación* (el fondo donde entra), *arancel* y *plazo de acreditación*: estos tres dependen del cruce
     medio × terminal. Pendiente: hoy todo lo cobrado con posnet va a Tarj. Pend. Acreditación con las
     condiciones de Payway, también lo de otras terminales.
-  - Datos: los nombres de las columnas salen de Configuración → Ventas y cajas (clave `terminales`; por defecto
-    Terminal 1 y Terminal 2; en Google todavía son siempre esos). El detalle queda en `terminales` del turno
+  - Datos: las columnas son las empresas de posnet del cliente y se titulan "Posnet Payway", "Posnet MP", etc. (antes
+    "Terminal 1 / 2"). Se configuran en el CBC en Configuración → Ventas y cajas → Posnet (clave `terminales`) y en
+    Google en la hoja Inicio, lista POSNET debajo de CAJAS (AN25:AN31, editable por administración). Sin configurar, una
+    sola columna "Posnet". Las empresas nuevas se agregan al final: el detalle guarda el número de columna.
+    El detalle queda en `terminales` del turno
     ({"1|visa_c": "120.000+80.000"}) y la suma en las columnas de siempre (visa_c… y `qr`). Los turnos
-    anteriores se muestran enteros en la Terminal 1.
+    anteriores se muestran enteros en la primera columna.
   - El QR en el Resumen mensual y en la hoja Caja de Google suma en "OTRAS T.", porque no tienen columna QR. La
     pantalla de Google se compila desde cbcfront/google/cierre-google.jsx (el comando está en el archivo).
   - *Propinas pagadas en efectivo*: es el egreso (Debe Propinas Cobradas Pend. / Haber efectivo) y sí

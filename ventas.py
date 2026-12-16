@@ -74,7 +74,7 @@ _CUENTAS = {
 _CONFIG_DEFAULT = {
     # Lo que en el subdiario estaba en la hoja Inicio. Las listas van como JSON.
     "cajas": '[{"caja": 1, "turno": "Dia"}, {"caja": 2, "turno": "Noche"}]',
-    "terminales": '["Terminal 1", "Terminal 2"]',   # una columna del cierre por empresa de posnet
+    "terminales": '["Posnet"]',   # una columna del cierre por empresa de posnet
     "adicionistas": "[]",          # cajeros habilitados
     "autorizados_cc": "[]",        # autorizados a consumir en cuenta corriente (deudores)
     "ifq": "0.7",                  # IFQ (Inicio J17)
@@ -148,6 +148,8 @@ def asegurar_esquema():
                 );
                 ALTER TABLE plan_de_cuentas ADD COLUMN IF NOT EXISTS codigo_interno text;
             """)
+            cur.execute("""UPDATE ventas_config SET valor = %s WHERE clave = 'terminales' AND valor = %s""",
+                        (_CONFIG_DEFAULT["terminales"], '["Terminal 1", "Terminal 2"]'))
             for k, v in _CONFIG_DEFAULT.items():
                 if v is None:
                     continue
