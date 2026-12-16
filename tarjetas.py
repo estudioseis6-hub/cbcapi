@@ -339,6 +339,8 @@ def asegurar_esquema():
                     creado timestamp DEFAULT now(),
                     UNIQUE (empresa_id, fecha_venta, fecha_pago, tarjeta)
                 );
+                -- Cobros por QR (transferencias): no vienen en los resúmenes, salen del banco. tarjeta = 'QR'.
+                ALTER TABLE tarjetas_payway ADD COLUMN IF NOT EXISTS qr numeric NOT NULL DEFAULT 0;
                 ALTER TABLE tarjetas_payway ENABLE ROW LEVEL SECURITY;
             """)
             cur.execute("""
@@ -402,7 +404,7 @@ def lotes(desde: str, hasta: str):
             cur.execute("SELECT fecha, tarjeta, importe FROM tarjetas_acreditaciones WHERE fecha BETWEEN %s AND %s",
                         (d0, h1))
             acr = cur.fetchall()
-            cur.execute("SELECT min(fecha_venta) AS a, max(fecha_venta) AS b FROM tarjetas_payway")
+            cur.execute("SELECT min(fecha_venta) AS a, max(fecha_venta) AS b FROM tarjetas_payway WHERE tarjeta <> 'QR'")
             rango = cur.fetchone()
             cur.execute("SELECT * FROM tarjetas_payway WHERE fecha_venta BETWEEN %s AND %s ORDER BY fecha_venta", (d0, hasta))
             payway = cur.fetchall()
@@ -429,19 +431,19 @@ def lotes(desde: str, hasta: str):
         filas = confirmar(filas_desde_turnos(turnos, P), pendientes) + de_payway
     else:
         filas = confirmar(filas_desde_turnos(turnos, P), acr)
-    filas.sort(key=lambda r: (r["fv"], ["Visa", "Master", "Amex", "Otras"].index(r["tj"])
-                              if r["tj"] in ("Visa", "Master", "Amex", "Otras") else 9, r["fa"] or ""))
+    filas.sort(key=lambda r: (r["fv"], ["Visa", "Master", "Amex", "Otras", "QR"].index(r["tj"])
+                              if r["tj"] in ("Visa", "Master", "Amex", "Otras", "QR") else 9, r["fa"] or ""))
     return {"filas": filas}
 
 
 def _fila_payway(p):
-    C, D, Pr = _r(p["credito"]), _r(p["debito"]), _r(p["propinas"])
+    C, D, Pr, Q = _r(p["credito"]), _r(p["debito"]), _r(p["propinas"]), _r(p["qr"])
     ar, cf, iva, pe, ib = (_r(p[k]) for k in ("arancel", "cobro_anticipado", "iva", "percepcion_iva", "retencion_iibb"))
-    neto = _r(C + D + Pr - ar - cf - iva - pe - ib)
+    neto = _r(C + D + Q + Pr - ar - cf - iva - pe - ib)
     fa = p["fecha_pago"].isoformat()
-    return {"fv": p["fecha_venta"].isoformat(), "tj": p["tarjeta"], "fa_calc": fa, "fa": fa, "C": C, "D": D, "P": Pr,
+    return {"fv": p["fecha_venta"].isoformat(), "tj": p["tarjeta"], "fa_calc": fa, "fa": fa, "C": C, "D": D, "Q": Q, "P": Pr,
             "ar": ar, "cf": cf, "iva": iva, "pe": pe, "ib": ib, "nc": neto, "banco": neto, "conf": True,
-            "lote": p["lote"], "fuente": "PAYWAY"}
+            "lote": p["lote"], "fuente": "BANCO" if p["tarjeta"] == "QR" else "PAYWAY"}
 
 
 class PaywayIn(BaseModel):
@@ -451,6 +453,7 @@ class PaywayIn(BaseModel):
     lote: Optional[str] = None
     credito: float = 0
     debito: float = 0
+    qr: float = 0
     propinas: float = 0
     arancel: float = 0
     cobro_anticipado: float = 0
@@ -462,19 +465,24 @@ class PaywayIn(BaseModel):
 @router.post("/tarjetas/payway")
 def cargar_payway(items: List[PaywayIn]):
     """Carga lo que dicen los resúmenes de Payway. Reemplaza todo lo que hubiera entre la primera y
-    la última fecha de venta recibidas. No genera asientos: solo alimenta la planilla."""
+    la última fecha de venta recibidas. No genera asientos: solo alimenta la planilla.
+    Los QR (tarjeta 'QR', del banco) se cargan aparte y no pisan lo de Payway, ni al revés."""
     if not items:
         raise HTTPException(400, "Sin datos")
+    es_qr = {i.tarjeta == "QR" for i in items}
+    if len(es_qr) > 1:
+        raise HTTPException(400, "Los QR se cargan separados de las tarjetas")
     fechas = [date.fromisoformat(i.fecha_venta) for i in items]
     conn = _conn()
     try:
         with conn.cursor() as cur:
-            cur.execute("DELETE FROM tarjetas_payway WHERE fecha_venta BETWEEN %s AND %s", (min(fechas), max(fechas)))
+            cur.execute("DELETE FROM tarjetas_payway WHERE fecha_venta BETWEEN %s AND %s AND (tarjeta = 'QR') = %s",
+                        (min(fechas), max(fechas), es_qr.pop()))
             for i in items:
-                cur.execute("""INSERT INTO tarjetas_payway (fecha_venta, fecha_pago, tarjeta, lote, credito, debito, propinas,
+                cur.execute("""INSERT INTO tarjetas_payway (fecha_venta, fecha_pago, tarjeta, lote, credito, debito, qr, propinas,
                                    arancel, cobro_anticipado, iva, percepcion_iva, retencion_iibb)
-                               VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)""",
-                            (i.fecha_venta, i.fecha_pago, i.tarjeta, i.lote, i.credito, i.debito, i.propinas, i.arancel,
+                               VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)""",
+                            (i.fecha_venta, i.fecha_pago, i.tarjeta, i.lote, i.credito, i.debito, i.qr, i.propinas, i.arancel,
                              i.cobro_anticipado, i.iva, i.percepcion_iva, i.retencion_iibb))
         conn.commit()
         return {"ok": True, "filas": len(items)}
