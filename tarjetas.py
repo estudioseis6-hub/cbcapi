@@ -421,10 +421,11 @@ def lotes(desde: str, hasta: str):
         pendientes = []
         for x in acr:
             resto = _r(float(x["importe"]) - explicado.pop((x["fecha"].isoformat(), x["tarjeta"]), 0))
-            if resto > 1 and x["fecha"] > rango["a"]:
-                pendientes.append({**x, "importe": resto})
-            elif x["fecha"] <= rango["a"]:
+            # Dentro del período cubierto manda el resumen; el resto solo interesa para las ventas posteriores.
+            if x["fecha"] <= rango["a"]:
                 pendientes.append(x)
+            elif resto > 1 and x["fecha"] > rango["b"]:
+                pendientes.append({**x, "importe": resto})
         filas = confirmar(filas_desde_turnos(turnos, P), pendientes) + de_payway
     else:
         filas = confirmar(filas_desde_turnos(turnos, P), acr)
