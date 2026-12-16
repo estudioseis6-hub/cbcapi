@@ -357,6 +357,11 @@ de fantasía es el que se ve arriba. **El convenio y el corte patrimonial los de
   - *Propinas cobradas con tarjeta*: la línea de propinas del cierre de lote (dato declarado, auditable).
     Asiento: Debe Tarj. Pend. Acreditación / Haber Propinas Cobradas Pend. de Distribución (deuda con
     el personal). No toca ventas, IVA ni INA.
+  - **QR (Emi, 16-12-2026):** renglón propio debajo de "Otras tarjetas" (campo `qr` del turno). Suma en lo
+    rendido y en el asiento va a Tarj. Pend. Acreditación, como las tarjetas, con su arancel (0,8% + IVA +
+    ret. IIBB, sin percepción). En la planilla de tarjetas sale del turno hasta que se carga el banco. En el
+    Resumen mensual suma en "OTRAS T.", porque esa hoja no tiene columna QR. Pendiente: las pantallas de
+    cierre de los clientes en Google (cierre-turno.js) todavía no lo tienen.
   - *Propinas pagadas en efectivo*: es el egreso (Debe Propinas Cobradas Pend. / Haber efectivo) y sí
     cuenta en la rendición. Es opcional: lo no pagado queda como deuda hasta que un pago la cancele.
     La cuenta de propinas no se ofrece en "Salidas de la caja", para no cargar el pago dos veces.

@@ -131,6 +131,15 @@ def _calcular(P, f, tj, C, D, Pr, fa):
             "ar": _r(ar), "cf": _r(cf), "iva": _r(iva), "pe": _r(pe), "ib": _r(ib), "nc": _r(nc)}
 
 
+def _calcular_qr(P, f, Q):
+    """QR (transferencia al banco): entra en el día, con su propio arancel, IVA y ret. IIBB (sin percepción)."""
+    ar = Q * P.v("arancel_qr", f, defecto=0.008)
+    iva = P.v("iva", f) * ar
+    ib = Q * P.v("retencion_iibb", f)
+    return {"fv": f, "tj": "QR", "fa_calc": f, "C": 0.0, "D": 0.0, "Q": Q, "P": 0.0, "ar": _r(ar), "cf": 0.0,
+            "iva": _r(iva), "pe": 0.0, "ib": _r(ib), "nc": _r(Q - ar - iva - ib)}
+
+
 def filas_desde_turnos(turnos, P):
     filas = []
     for t in turnos:
@@ -151,6 +160,8 @@ def filas_desde_turnos(turnos, P):
                     filas.append(_calcular(P, f, tj, 0.0, D, Pr, P.habil(pres, pd).isoformat()))
                 if C:
                     filas.append(_calcular(P, f, tj, C, 0.0, 0.0, P.habil(pres, pc).isoformat()))
+        if _r(t.get("qr")):
+            filas.append(_calcular_qr(P, f, _r(t["qr"])))
     return filas
 
 
@@ -275,7 +286,7 @@ def lineas_devengamiento(cur, t, etiqueta, P=None):
         a[0] += r["ar"]
         a[1] += r["cf"]
     lineas = []
-    for tj in TARJETAS:
+    for tj in (*TARJETAS, "QR"):
         if tj not in por_tj:
             continue
         ar, cf = _r(por_tj[tj][0]), _r(por_tj[tj][1])
@@ -397,7 +408,7 @@ def lotes(desde: str, hasta: str):
     conn = _conn()
     try:
         with conn.cursor() as cur:
-            cur.execute("""SELECT fecha, visa_c, visa_d, master, maestro, amex, otras_tarjetas, propinas_tarjeta
+            cur.execute("""SELECT fecha, visa_c, visa_d, master, maestro, amex, otras_tarjetas, qr, propinas_tarjeta
                            FROM turnos_caja WHERE fecha BETWEEN %s AND %s AND estado <> 'BORRADOR'
                            ORDER BY fecha, caja""", (d0, hasta))
             turnos = cur.fetchall()
@@ -415,7 +426,11 @@ def lotes(desde: str, hasta: str):
     if rango and rango["a"]:
         # Los días que cubren los resúmenes de Payway salen de Payway; el resto, del turno. Lo que
         # Payway ya explicó de cada depósito se descuenta, para no asignarlo otra vez.
-        turnos = [t for t in turnos if not (rango["a"] <= t["fecha"] <= rango["b"])]
+        # El QR no viene en Payway: en esos días, si el banco todavía no está cargado, queda el del turno.
+        SIN = {k: 0 for k in ("visa_c", "visa_d", "master", "maestro", "amex", "otras_tarjetas", "propinas_tarjeta")}
+        qr_banco = {p["fecha_venta"] for p in payway if p["tarjeta"] == "QR"}
+        turnos = [{**t, **(SIN if rango["a"] <= t["fecha"] <= rango["b"] else {}),
+                   "qr": 0 if t["fecha"] in qr_banco else t["qr"]} for t in turnos]
         de_payway = [_fila_payway(p) for p in payway]
         explicado = {}
         for f in de_payway:
@@ -675,7 +690,7 @@ def liquidar_migradas(rehacer: bool = False, solo_borrar: bool = False):
                 return {"asientos_borrados": borrados}
             cur.execute("SELECT descripcion FROM asientos WHERE tipo_origen = 'LIQUIDACION_TARJETAS' AND anulado = false")
             hechas = {d["descripcion"].split("[acr ")[-1].rstrip("]") for d in cur.fetchall() if "[acr " in (d["descripcion"] or "")}
-            cur.execute("""SELECT fecha, visa_c, visa_d, master, maestro, amex, otras_tarjetas, propinas_tarjeta
+            cur.execute("""SELECT fecha, visa_c, visa_d, master, maestro, amex, otras_tarjetas, qr, propinas_tarjeta
                            FROM turnos_caja WHERE estado = 'CONTABILIZADO' ORDER BY fecha, caja""")
             turnos = cur.fetchall()
             cur.execute("SELECT id, fecha, tarjeta, importe FROM tarjetas_acreditaciones ORDER BY fecha, tarjeta")

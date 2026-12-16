@@ -95,7 +95,7 @@ def _turnos(id_empresa):
         operI = _n(t["informal"])
         vn = operF + operI + invit + err
         gastos = sum(_n(a.get("importe")) for a in ax if a["tipo"] in ("GASTO", "PROPINAS_PAGADAS"))  # negativo = salida
-        digital = sum(_n(t[k]) for k in ("visa_c", "visa_d", "master", "maestro", "amex", "otras_tarjetas",
+        digital = sum(_n(t[k]) for k in ("visa_c", "visa_d", "master", "maestro", "amex", "otras_tarjetas", "qr",
                                           "mp", "rappi", "glovo", "bigbox", "ecom", "transferencias", "cheques", "otros_medios"))
         efectivo = _n(t["efectivo_pesos"]) - gastos + _n(t["usd_cantidad"]) * _n(t["usd_cotizacion"])
         deudores = sum(_n(a.get("importe")) for a in ax if a["tipo"] == "DEUDOR")

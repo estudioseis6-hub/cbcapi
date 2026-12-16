@@ -138,6 +138,7 @@ def asegurar_esquema():
                 CREATE INDEX IF NOT EXISTS turnos_caja_anexos_turno ON turnos_caja_anexos(id_turno);
                 ALTER TABLE turnos_caja_anexos ADD COLUMN IF NOT EXISTS id_cashflow_existente int;
                 ALTER TABLE turnos_caja ADD COLUMN IF NOT EXISTS arqueo jsonb;
+                ALTER TABLE turnos_caja ADD COLUMN IF NOT EXISTS qr numeric DEFAULT 0;
                 CREATE TABLE IF NOT EXISTS ventas_config (clave text PRIMARY KEY, valor text);
                 CREATE TABLE IF NOT EXISTS turnos_caja_anulados (
                     id serial PRIMARY KEY, fecha date, caja int, motivo text,
@@ -303,7 +304,7 @@ def calcular_turno(cur, t, anexos):
     total_gastos = _r(sum(_r(a.get("importe")) for a in gastos_todos))   # negativo = salida
     efectivo_ventas = _r(_r(t.get("efectivo_pesos")) - total_gastos)
     usd_pesos = _r(_r(t.get("usd_cantidad")) * _r(t.get("usd_cotizacion")))
-    tarjetas = _r(sum(_r(t.get(k)) for k in ("visa_c", "visa_d", "master", "maestro", "amex", "otras_tarjetas")))
+    tarjetas = _r(sum(_r(t.get(k)) for k in ("visa_c", "visa_d", "master", "maestro", "amex", "otras_tarjetas", "qr")))
     otros_cred = _r(sum(_r(t.get(k)) for k in ("rappi", "glovo", "bigbox", "ecom", "otros_medios")))
     deudores = [a for a in anexos if a["tipo"] == "DEUDOR"]
 
@@ -487,6 +488,7 @@ class TurnoIn(BaseModel):
     maestro: float = 0
     amex: float = 0
     otras_tarjetas: float = 0
+    qr: float = 0
     mp: float = 0
     rappi: float = 0
     glovo: float = 0
@@ -507,7 +509,7 @@ class TurnoIn(BaseModel):
 
 
 _CAMPOS = ["turno", "adicionista", "fact_b", "fact_a", "nc", "anulaciones", "informal", "propinas_tarjeta",
-           "visa_c", "visa_d", "master", "maestro", "amex", "otras_tarjetas", "mp", "rappi", "glovo", "bigbox",
+           "visa_c", "visa_d", "master", "maestro", "amex", "otras_tarjetas", "qr", "mp", "rappi", "glovo", "bigbox",
            "ecom", "transferencias", "cheques", "otros_medios", "efectivo_pesos", "usd_cantidad", "usd_cotizacion",
            "pax", "observaciones", "origen"]
 _TIPOS = {"GASTO", "PROPINAS_PAGADAS", "DEUDOR", "INVITACION", "ERROR", "ERROR_COBRO", "SENA_COBRADA", "SENA_APLICADA"}
@@ -753,7 +755,7 @@ def resumen_mensual(anio: int):
                        SUM(fact_b + fact_a + nc + anulaciones) AS formal, SUM(informal) AS informal,
                        SUM(fact_b + fact_a + nc + anulaciones + informal) AS brutas,
                        SUM(propinas_tarjeta) AS propinas,
-                       SUM(visa_c + visa_d + master + maestro + amex + otras_tarjetas) AS tarjetas,
+                       SUM(visa_c + visa_d + master + maestro + amex + otras_tarjetas + COALESCE(qr, 0)) AS tarjetas,
                        SUM(mp) AS mp, SUM(efectivo_pesos) AS efectivo
                 FROM turnos_caja WHERE EXTRACT(YEAR FROM fecha) = %s GROUP BY 1 ORDER BY 1
             """, (anio,))
@@ -803,6 +805,7 @@ def resumen_anual(anio: int, mes: Optional[int] = None):
         ax = anexos.get(t["id"], [])
         for k in ("fact_b", "fact_a", "nc", "anulaciones", "informal", *MEDIOS):
             m[k] += float(t.get(k) or 0)
+        m["otras_tarjetas"] += float(t.get("qr") or 0)   # la hoja no tiene columna QR: va con Otras tarjetas
         m["pax"] += float(t.get("pax") or 0)
         m["rinde"] += float(t.get("efectivo_pesos") or 0)
         m["usd_cant"] += float(t.get("usd_cantidad") or 0)
