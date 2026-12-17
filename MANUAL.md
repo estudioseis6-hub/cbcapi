@@ -1056,7 +1056,7 @@ Parámetros: Configuración → 5. Tarjetas (tabla `tarjetas_parametros`, cada v
   - Turno del 27/11/2025: Visa Débito corregido de 352.700 a 357.700 según Payway (los 5.000 van a Diferencias de Adición).
   - **A revisar:** Propinas a Cobrar queda negativa desde mar-26 (−132.605 a abr-26) porque Payway pagó propinas que la cajera no declaró: 62.100 del 01/04/2026 (pagadas al personal, sin declarar; por eso Propinas a Pagar queda en −62.100) y, en el pago del 14/04/2026, 174.500 contra 65.650 declarados.
   - /tarjetas/liquidar_migradas (sin uso) todavía suma las propinas en el bruto: corregirlo antes de volver a usarlo.
-- **Planilla de tarjetas** (por mes de venta): Liquidación bruta = presentado de lo liquidado en el mes; Tarjetas pendientes = presentado de lo que al cierre del mes no se liquidó; Aranceles devengados a descontar = −(arancel + cobro anticipado) de lo pendiente. Los aranceles se devengan en el mes de venta; deducciones impositivas, neto y confirmación, en el mes en que se liquida.
+- **Planilla de tarjetas** (por mes de venta): Total ventas = crédito + débito + QR (va al balance; las propinas van en su columna, nunca sumadas con las ventas, Emi 16-12-2026); Ventas liquidadas y Propinas liquidadas = lo liquidado en el mes, por separado; Tarjetas pendientes = presentado de lo que al cierre del mes no se liquidó; Aranceles devengados a descontar = −(arancel + cobro anticipado) de lo pendiente. Los aranceles se devengan en el mes de venta; deducciones impositivas, neto y confirmación, en el mes en que se liquida.
 
 ## 2. Formalización (ratios del subdiario)
 **Regla (Emi, 14-12-2026): los ratios de formalización se llaman igual en todas las pantallas y planillas**
