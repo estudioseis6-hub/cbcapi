@@ -992,7 +992,7 @@ def _existe_tabla(cur, nombre):
 # diferencia entre el saldo del CBC y el que prueba Payway va a resultados, a Aranceles Normales,
 # sin dejar cuentas transitorias "para hacer".
 @router.post("/tarjetas/ajustar_saldo")
-def ajustar_saldo(fecha: str, saldo_correcto: float, aplicar: bool = False):
+def ajustar_saldo(fecha: str, saldo_correcto: float, aplicar: bool = False, cuenta: str = ""):
     conn = _conn()
     try:
         with conn.cursor() as cur:
@@ -1001,7 +1001,14 @@ def ajustar_saldo(fecha: str, saldo_correcto: float, aplicar: bool = False):
                 raise HTTPException(409, "Ya se está ajustando; esperá a que termine.")
             cur.execute("SELECT id FROM plan_de_cuentas WHERE nombre = %s", (CTA_TARJ_PEND,))
             tp = cur.fetchone()
-            cur.execute("SELECT id FROM plan_de_cuentas WHERE nombre = %s", (CTA_NORMALES,))
+            destino = CTA_NORMALES
+            if cuenta:      # p. ej. cuenta=ERRORES_COBRO (código interno) para los QR que no entraron al banco
+                cur.execute("SELECT nombre FROM plan_de_cuentas WHERE codigo_interno = %s LIMIT 1", (cuenta,))
+                f = cur.fetchone()
+                if not f:
+                    raise HTTPException(400, f"No existe la cuenta con código {cuenta}")
+                destino = f["nombre"]
+            cur.execute("SELECT id FROM plan_de_cuentas WHERE nombre = %s", (destino,))
             an = cur.fetchone()
             if not tp or not an:
                 raise HTTPException(500, "Faltan las cuentas de tarjetas o de aranceles")
@@ -1010,7 +1017,7 @@ def ajustar_saldo(fecha: str, saldo_correcto: float, aplicar: bool = False):
                            WHERE al.id_cuenta = %s AND a.fecha <= %s""", (tp["id"], fecha))
             saldo = _r(cur.fetchone()["s"])
             cur.execute("""SELECT id FROM asientos WHERE tipo_origen = 'AJUSTE_SALDO_TARJETAS' AND fecha = %s
-                           AND anulado = false""", (fecha,))
+                           AND anulado = false AND descripcion LIKE %s""", (fecha, f"%[{destino}]%"))
             ya = cur.fetchone()
             dif = _r(saldo - saldo_correcto)
             if ya:
@@ -1018,13 +1025,13 @@ def ajustar_saldo(fecha: str, saldo_correcto: float, aplicar: bool = False):
             if abs(dif) < 0.01:
                 return {"aplicado": False, "saldo_actual": saldo, "diferencia": 0}
             if aplicar:
-                desc = (f"Ajuste del saldo de Tarjetas pendientes al {fecha}: aranceles, IVA, percepciones y retenciones "
-                        f"de pagos anteriores no liquidados (saldo que prueba Payway: {saldo_correcto})")
+                desc = (f"Ajuste del saldo de Tarjetas pendientes al {fecha} [{destino}]: diferencia contra el saldo que prueba "
+                        f"Payway y el banco ({saldo_correcto})")
                 cur.execute("INSERT INTO asientos (tipo_origen, descripcion, fecha) VALUES ('AJUSTE_SALDO_TARJETAS', %s, %s) RETURNING id",
                             (desc, fecha))
                 ida = cur.fetchone()["id"]
-                lineas = ([(CTA_NORMALES, dif, 0, desc), (CTA_TARJ_PEND, 0, dif, desc)] if dif > 0
-                          else [(CTA_NORMALES, 0, -dif, desc), (CTA_TARJ_PEND, -dif, 0, desc)])
+                lineas = ([(destino, dif, 0, desc), (CTA_TARJ_PEND, 0, dif, desc)] if dif > 0
+                          else [(destino, 0, -dif, desc), (CTA_TARJ_PEND, -dif, 0, desc)])
                 _insertar_lineas(cur, ida, lineas)
         if aplicar:
             conn.commit()
