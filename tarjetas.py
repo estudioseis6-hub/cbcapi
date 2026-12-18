@@ -392,8 +392,70 @@ def asegurar_esquema():
                 cur.execute("GRANT ALL ON SEQUENCE tarjetas_acreditaciones_id_seq TO cbc_app")
             except Exception:
                 pass
+            # Vínculos entre asientos (17-12-2026): "este asiento cancela (en parte) a aquel". De ahí sale la cadena.
+            cur.execute("""
+                CREATE TABLE IF NOT EXISTS asiento_vinculos (
+                    id serial PRIMARY KEY,
+                    empresa_id int NOT NULL DEFAULT current_setting('app.empresa')::int,
+                    id_origen int NOT NULL,        -- el hecho original (la venta, la compra)
+                    id_cancelador int NOT NULL,    -- el que lo cancela, total o parcialmente (cobro, pago)
+                    importe numeric,               -- cuánto cancela
+                    nota text,
+                    creado timestamp DEFAULT now()
+                );
+                CREATE INDEX IF NOT EXISTS asiento_vinculos_empresa ON asiento_vinculos (empresa_id);
+                ALTER TABLE asiento_vinculos ENABLE ROW LEVEL SECURITY;
+            """)
+            cur.execute("DROP POLICY IF EXISTS por_empresa ON asiento_vinculos")
+            cur.execute("""CREATE POLICY por_empresa ON asiento_vinculos
+                           USING (empresa_id = current_setting('app.empresa', true)::int)
+                           WITH CHECK (empresa_id = current_setting('app.empresa', true)::int)""")
+            try:
+                cur.execute("GRANT ALL ON asiento_vinculos TO cbc_app")
+                cur.execute("GRANT ALL ON SEQUENCE asiento_vinculos_id_seq TO cbc_app")
+            except Exception:
+                pass
             _crear_cuentas(cur)
         conn.commit()
+    finally:
+        conn.close()
+
+
+class VinculoIn(BaseModel):
+    id_origen: int
+    id_cancelador: int
+    importe: Optional[float] = None
+    nota: Optional[str] = None
+
+
+@router.post("/vinculos")
+def crear_vinculo(v: VinculoIn):
+    conn = _conn()
+    try:
+        with conn.cursor() as cur:
+            cur.execute("SELECT id FROM asientos WHERE id = ANY(%s)", ([v.id_origen, v.id_cancelador],))
+            if len(cur.fetchall()) != len({v.id_origen, v.id_cancelador}):
+                raise HTTPException(404, "Alguno de los dos asientos no existe")
+            cur.execute("""SELECT id FROM asiento_vinculos WHERE id_origen = %s AND id_cancelador = %s""",
+                        (v.id_origen, v.id_cancelador))
+            if cur.fetchone():
+                raise HTTPException(409, "Ese vínculo ya existe")
+            cur.execute("""INSERT INTO asiento_vinculos (id_origen, id_cancelador, importe, nota)
+                           VALUES (%s,%s,%s,%s) RETURNING id""", (v.id_origen, v.id_cancelador, v.importe, v.nota))
+            nuevo = cur.fetchone()["id"]
+        conn.commit()
+        return {"id": nuevo}
+    finally:
+        conn.close()
+
+
+@router.get("/vinculos")
+def listar_vinculos():
+    conn = _conn()
+    try:
+        with conn.cursor() as cur:
+            cur.execute("SELECT id, id_origen, id_cancelador, importe, nota FROM asiento_vinculos ORDER BY id")
+            return cur.fetchall()
     finally:
         conn.close()
 
