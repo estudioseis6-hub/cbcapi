@@ -761,6 +761,12 @@ entró al CBC ("Ingre. x Vtas.") tiene que coincidir con el rendido en efectivo 
   El ajuste mensual con ARCA devenga solo la diferencia (neto ARCA × tasa − lo ya devengado en los turnos).
   Los turnos ya contabilizados se rehacen con `/ventas/regenerar_asientos`; después hay que volver a correr
   el ajuste ARCA de los meses que ya lo tenían (nov-25, feb-26, mar-26) para que no cuente doble.
+  **Aplicado (17-12-2026)** a todos los turnos desde nov-25 (solo cambió el par de IIBB, ninguna otra cuenta
+  ni fondo) y rehecho el ajuste ARCA de nov-25, feb-26 y mar-26 con los mismos archivos: IVA e INA sin cambio;
+  el ajuste ahora lleva solo la diferencia (nov −19.871,87; feb −19.132,83), así el IIBB del mes sigue siendo el
+  de ARCA. En los meses sin archivo de ARCA queda el IIBB de los turnos (sobre lo declarado por las cajeras).
+  Balance: "Ingresos Brutos Devengados" es el primer renglón de Ingresos Brutos a Pagar (luego Retenciones,
+  Percepciones, Pagos → Total Ingresos Brutos a Pagar); igual en Iva a Pagar con "Iva Debito Fiscal".
   **Pendiente de ver:** ventas fuera del cierre de turno (p. ej. un cliente llama por teléfono, pide
   mercadería, se la llevan y la factura se emite después desde la web de ARCA). Esa venta también tiene que
   devengar su IIBB al registrarse; definir por dónde entra y cómo se evita contarla dos veces.
