@@ -756,6 +756,11 @@ entró al CBC ("Ingre. x Vtas.") tiene que coincidir con el rendido en efectivo 
 - IIBB (17-12-2026, decidido con Emi): se devenga en el asiento de la venta, con la tasa de
   Configuración › Ventas (Tavlon 3%, CABA) sobre lo facturado neto de IVA. El ajuste mensual con ARCA pasa
   a registrar solo la diferencia. **Ojo:** el 99% de las ventas nacen en un cierre de turno, pero no todas.
+  **HECHO (17-12-2026):** cada cierre de turno devenga IIBB = formal × 100/121 × tasa (Debe "Impuesto a los
+  Ingresos Brutos" / Haber "Ingresos Brutos Devengados", par balanceado: no mueve la diferencia de adición).
+  El ajuste mensual con ARCA devenga solo la diferencia (neto ARCA × tasa − lo ya devengado en los turnos).
+  Los turnos ya contabilizados se rehacen con `/ventas/regenerar_asientos`; después hay que volver a correr
+  el ajuste ARCA de los meses que ya lo tenían (nov-25, feb-26, mar-26) para que no cuente doble.
   **Pendiente de ver:** ventas fuera del cierre de turno (p. ej. un cliente llama por teléfono, pide
   mercadería, se la llevan y la factura se emite después desde la web de ARCA). Esa venta también tiene que
   devengar su IIBB al registrarse; definir por dónde entra y cómo se evita contarla dos veces.

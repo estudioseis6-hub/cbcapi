@@ -382,6 +382,20 @@ def calcular_turno(cur, t, anexos):
         else:
             lineas.append((nombre("ERRORES_COBRO"), -errores_cobro, 0, desc))
 
+    # Ingresos Brutos devengados con la venta (Emi, 17-12-2026): tasa de Configuración sobre lo facturado
+    # neto de IVA. Es un par balanceado (Debe impuesto / Haber Ingresos Brutos Devengados): no mueve la
+    # diferencia de adición. El ajuste mensual con ARCA solo registra lo que falte o sobre.
+    tasa_iibb = float(cfg.get("tasa_iibb") or 0)
+    iibb = _r(formal * 100 / 121 * tasa_iibb)
+    if abs(iibb) >= 0.01:
+        c_res, c_dev = _cuentas_iibb(cur)
+        if c_res and c_dev:
+            desc = f"{etiqueta} - Ingresos Brutos {tasa_iibb * 100:g}% sobre lo facturado neto de IVA"
+            if iibb > 0:
+                lineas += [(c_res["nombre"], iibb, 0, desc), (c_dev["nombre"], 0, iibb, desc)]
+            else:
+                lineas += [(c_res["nombre"], 0, -iibb, desc), (c_dev["nombre"], -iibb, 0, desc)]
+
     # Diferencia de adicion: lo que no cierra, a cargo del adicionista
     td = _r(sum(l[1] for l in lineas))
     th = _r(sum(l[2] for l in lineas))
@@ -396,7 +410,7 @@ def calcular_turno(cur, t, anexos):
     return {
         "resumen": {"formal": _r(formal), "informal": _r(t.get("informal")), "brutas": _r(brutas),
                     "invitaciones": _r(invit), "errores": _r(errores), "errores_cobro": errores_cobro, "total_turno": z,
-                    "propinas_tarjeta": propinas, "ventas_netas": ventas, "iva_debito": iva_df, "ina": ina,
+                    "propinas_tarjeta": propinas, "ventas_netas": ventas, "iva_debito": iva_df, "ina": ina, "iibb": iibb,
                     "efectivo_ventas": efectivo_ventas, "gastos_caja": total_gastos, "tarjetas": tarjetas,
                     "diferencia_adicion": dif},
         "lineas": [{"cuenta": l[0], "debe": l[1], "haber": l[2], "descripcion": l[3]} for l in lineas],
@@ -1025,7 +1039,7 @@ def ajuste_iva_arca(a: AjusteIvaIn):
             cta_iibb_res, cta_iibb_dev = _cuentas_iibb(cur)
             tasa_iibb = float(_config(cur).get("tasa_iibb") or 0)
             neto_arca = _r(a.neto_arca if a.neto_arca is not None else a.total_arca - iva_arca)
-            iibb = _r(neto_arca * tasa_iibb)
+            iibb_total = _r(neto_arca * tasa_iibb)
             cur.execute("""SELECT id FROM asientos WHERE tipo_origen = 'AJUSTE_IVA_ARCA' AND fecha = %s AND anulado = false""", (fin,))
             for f in cur.fetchall():
                 cur.execute("DELETE FROM asiento_lineas WHERE id_asiento = %s", (f["id"],))
@@ -1038,6 +1052,9 @@ def ajuste_iva_arca(a: AjusteIvaIn):
                                  AND x.fecha BETWEEN %s AND %s""", (id_cta, ini, fin))
                 return _r(cur.fetchone()["v"])
             iva_libros, ina_libros = libro(cta_iva["id"]), libro(cta_ina["id"])
+            # IIBB ya devengado en los cierres de turno del mes (Debe "Impuesto a los Ingresos Brutos")
+            iibb_turnos = _r(-libro(cta_iibb_res["id"])) if cta_iibb_res else 0.0
+            iibb = _r(iibb_total - iibb_turnos)     # solo la diferencia contra ARCA
             cur.execute("""SELECT * FROM turnos_caja WHERE estado = 'CONTABILIZADO' AND fecha BETWEEN %s AND %s""", (ini, fin))
             turnos = cur.fetchall()
             op_netas, declarado = 0.0, 0.0
@@ -1058,8 +1075,8 @@ def ajuste_iva_arca(a: AjusteIvaIn):
                    "operaciones_netas": _r(op_netas), "iva_libros": iva_libros, "iva_arca": iva_arca,
                    "ina_libros": ina_libros, "ina_final": ina_obj, "ajuste_iva": aj_iva, "ajuste_ina": aj_ina,
                    "ajuste_ventas": aj_ventas, "neto_arca": neto_arca, "tasa_iibb": tasa_iibb,
-                   "iibb_devengado": iibb, "id_asiento": None}
-            if abs(aj_iva) >= 0.01 or abs(aj_ina) >= 0.01 or iibb >= 0.01:
+                   "iibb_total_arca": iibb_total, "iibb_en_turnos": iibb_turnos, "iibb_devengado": iibb, "id_asiento": None}
+            if abs(aj_iva) >= 0.01 or abs(aj_ina) >= 0.01 or abs(iibb) >= 0.01:
                 desc = (f"Ajuste IVA/INA según ARCA {a.mes:02d}/{a.anio}: facturado ARCA {a.total_arca:,.2f} "
                         f"vs declarado por las cajeras {declarado:,.2f}" + (f" ({a.origen})" if a.origen else ""))
                 cur.execute("INSERT INTO asientos (tipo_origen, descripcion, fecha) VALUES ('AJUSTE_IVA_ARCA', %s, %s) RETURNING id",
