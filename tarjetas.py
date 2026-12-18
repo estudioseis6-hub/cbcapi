@@ -984,3 +984,52 @@ def asientos_payway(desde: str, hasta: str, aplicar: bool = False):
 def _existe_tabla(cur, nombre):
     cur.execute("SELECT to_regclass(%s) AS t", (nombre,))
     return bool(cur.fetchone()["t"])
+
+
+# ---------------------------------------------------------------- ajuste del saldo de Tarjetas pendientes (18-12-2026)
+# Emi (18-12-2026): noviembre 2025 se registró con las acreditaciones por el neto (sin liquidar aranceles,
+# IVA, percepción ni retenciones) y los resúmenes de Payway de esos meses ya no se pueden bajar. La
+# diferencia entre el saldo del CBC y el que prueba Payway va a resultados, a Aranceles Normales,
+# sin dejar cuentas transitorias "para hacer".
+@router.post("/tarjetas/ajustar_saldo")
+def ajustar_saldo(fecha: str, saldo_correcto: float, aplicar: bool = False):
+    conn = _conn()
+    try:
+        with conn.cursor() as cur:
+            cur.execute("SELECT pg_try_advisory_xact_lock(7340025) AS ok")
+            if not cur.fetchone()["ok"]:
+                raise HTTPException(409, "Ya se está ajustando; esperá a que termine.")
+            cur.execute("SELECT id FROM plan_de_cuentas WHERE nombre = %s", (CTA_TARJ_PEND,))
+            tp = cur.fetchone()
+            cur.execute("SELECT id FROM plan_de_cuentas WHERE nombre = %s", (CTA_NORMALES,))
+            an = cur.fetchone()
+            if not tp or not an:
+                raise HTTPException(500, "Faltan las cuentas de tarjetas o de aranceles")
+            cur.execute("""SELECT COALESCE(SUM(al.debe - al.haber), 0) AS s FROM asiento_lineas al
+                           JOIN asientos a ON a.id = al.id_asiento AND a.anulado = false
+                           WHERE al.id_cuenta = %s AND a.fecha <= %s""", (tp["id"], fecha))
+            saldo = _r(cur.fetchone()["s"])
+            cur.execute("""SELECT id FROM asientos WHERE tipo_origen = 'AJUSTE_SALDO_TARJETAS' AND fecha = %s
+                           AND anulado = false""", (fecha,))
+            ya = cur.fetchone()
+            dif = _r(saldo - saldo_correcto)
+            if ya:
+                return {"aplicado": False, "ya_hecho": ya["id"], "saldo_actual": saldo, "diferencia": dif}
+            if abs(dif) < 0.01:
+                return {"aplicado": False, "saldo_actual": saldo, "diferencia": 0}
+            if aplicar:
+                desc = (f"Ajuste del saldo de Tarjetas pendientes al {fecha}: aranceles, IVA, percepciones y retenciones "
+                        f"de pagos anteriores no liquidados (saldo que prueba Payway: {saldo_correcto})")
+                cur.execute("INSERT INTO asientos (tipo_origen, descripcion, fecha) VALUES ('AJUSTE_SALDO_TARJETAS', %s, %s) RETURNING id",
+                            (desc, fecha))
+                ida = cur.fetchone()["id"]
+                lineas = ([(CTA_NORMALES, dif, 0, desc), (CTA_TARJ_PEND, 0, dif, desc)] if dif > 0
+                          else [(CTA_NORMALES, 0, -dif, desc), (CTA_TARJ_PEND, -dif, 0, desc)])
+                _insertar_lineas(cur, ida, lineas)
+        if aplicar:
+            conn.commit()
+        else:
+            conn.rollback()
+        return {"aplicado": aplicar, "saldo_actual": saldo, "saldo_correcto": saldo_correcto, "diferencia": dif}
+    finally:
+        conn.close()
