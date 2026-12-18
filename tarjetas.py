@@ -726,7 +726,7 @@ def devengar_turnos(rehacer: bool = False):
 #   Diferencia (banco − neto calculado) → Diferencias de liquidación a conciliar
 # Resultado igual al asiento de liquidación completo del MANUAL.
 @router.post("/tarjetas/liquidar_migradas")
-def liquidar_migradas(rehacer: bool = False, solo_borrar: bool = False):
+def liquidar_migradas(rehacer: bool = False, solo_borrar: bool = False, fecha: Optional[str] = None):
     conn = _conn()
     try:
         with conn.cursor() as cur:
@@ -767,6 +767,8 @@ def liquidar_migradas(rehacer: bool = False, solo_borrar: bool = False):
                                              "percepcion": 0.0, "iibb": 0.0, "diferencia": 0.0}
             for a in acr:
                 if str(a["id"]) in hechas:
+                    continue
+                if fecha and str(a["fecha"]) != fecha:     # prueba acotada a una fecha de acreditación
                     continue
                 g = por_acr.get(a["id"])
                 if not g:
