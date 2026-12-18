@@ -1130,3 +1130,9 @@ Parámetros: Configuración → 4. Ventas y cajas (margen a facturar, exceso ace
 
 Los links que empiezan con script.google.com son el motor de cada pantalla: siguen andando, pero no se
 reparten. Cuando se sume un cliente al cierre de turno, se agrega su fila acá.
+
+## Pendientes anotados el 18-12-2026 (Emi)
+
+- **QR en los asientos de los turnos (PENDIENTE, se hace el 18-12 a la tarde/noche):** la tabla de tarjetas ya tiene los QR y los aranceles correctos (resúmenes de Payway + QR acreditados en el banco), pero los asientos de los turnos siguen con lo declarado por la cajera: el QR va mezclado en tarjetas y devenga un arancel de tarjeta que no corresponde (el QR descuenta 0,8% + IVA + 2,5% desde el 13/12/2025; antes 2,5%, 3% o nada según el día). Consecuencia: **los balances del CBC nuevo (y posiblemente los de Emi, que vienen del CBC viejo, donde el QR entraba como "acreditación de tarjetas") tienen mal el QR**: arancel devengado y Tarjetas Pendientes. No es la venta total. Aparece en cada turno con QR, todo el año (la diferencia entre el CBC viejo y Payway, dic-25 a nov-26, sería de unos 69,1 M de QR). Visa, Master y Amex cuadran al centavo (ej.: lote 5 del 02/12/2025, aranceles 29.539,25 en el turno y en Payway).
+- **Hasta qué fecha está revisada la tabla de tarjetas: sin definir.** Emi pidió suponer una fecha y anotarla; falta fijarla. Hasta entonces, la tabla de tarjetas es la referencia correcta y los asientos de turno no.
+- **Cadenas (vínculos entre asientos):** tabla `asiento_vinculos`, `POST/GET /vinculos`; en el Diario-Mayor, campo "Cadena" y columnas "Cancela a" / "Cancelada por". La acreditación migrada 7023 (04/12/2025) mezcla Visa/Master/Amex del 02/12 con el QR del 04/12 (97.970), por eso la cadena de la venta 6160 no cierra en cero hasta dividirla. `POST /tarjetas/liquidar_migradas?fecha=AAAA-MM-DD` crea las liquidaciones Payway de una sola fecha de acreditación (creadas 04/12/2025: asientos 7668 a 7670).
