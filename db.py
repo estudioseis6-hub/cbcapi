@@ -34,8 +34,14 @@ CONTEXTO = contextvars.ContextVar("cbc_contexto", default=None)
 def conectar(sistema=False):
     """sistema=True: sin candado (rol dueño). Solo para herramientas del estudio que
     deben tocar todas las empresas a la vez (p. ej. renombrar una cuenta común)."""
-    conn = psycopg2.connect(URL_DIRECTA, cursor_factory=RealDictCursor)
     ctx = CONTEXTO.get()
+    if ctx is None:
+        # Al arrancar (crear tablas, políticas): si otra conexión tiene tomada una tabla, no esperar
+        # para siempre. Esperar trabó el arranque el 18-12-2026 (Render cortó a los 15 min sin puerto);
+        # con tope, ese paso falla, queda en el log y el servidor arranca igual.
+        conn = psycopg2.connect(URL_DIRECTA, cursor_factory=RealDictCursor, options="-c lock_timeout=20000")
+    else:
+        conn = psycopg2.connect(URL_DIRECTA, cursor_factory=RealDictCursor)
     if ctx is None or sistema:
         return conn
     try:
