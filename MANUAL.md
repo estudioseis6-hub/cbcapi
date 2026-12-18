@@ -753,8 +753,12 @@ entró al CBC ("Ingre. x Vtas.") tiene que coincidir con el rendido en efectivo 
 - Subdiarios de Google: separar los errores en "mesa" y "cobro", igual que el CBC.
 - Conciliación de tarjetas: la propina cobrada tiene que cancelar "Propinas Cobradas Pend." cuando
   el banco la liquida (Payway / Getnet la muestran aparte de las operaciones).
-- IIBB: el CBC no lo registra todavía (Google: 3% del facturado neto de IVA). Definir si va en el
-  asiento de cada turno o en un asiento mensual.
+- IIBB (17-12-2026, decidido con Emi): se devenga en el asiento de la venta, con la tasa de
+  Configuración › Ventas (Tavlon 3%, CABA) sobre lo facturado neto de IVA. El ajuste mensual con ARCA pasa
+  a registrar solo la diferencia. **Ojo:** el 99% de las ventas nacen en un cierre de turno, pero no todas.
+  **Pendiente de ver:** ventas fuera del cierre de turno (p. ej. un cliente llama por teléfono, pide
+  mercadería, se la llevan y la factura se emite después desde la web de ARCA). Esa venta también tiene que
+  devengar su IIBB al registrarse; definir por dónde entra y cómo se evita contarla dos veces.
 - HECHO (14-12-2026): el cierre de turno muestra arriba, a la izquierda del control de rendición, el
   contador en vivo **"Total rendido"** (posnet y apps + efectivo + salidas de caja + propinas pagadas +
   deudores ± señas; la seña cobrada o un ingreso lo bajan). Rendido − operaciones a rendir = Sobran/Faltan.
