@@ -276,10 +276,33 @@ def _crear_cuentas(cur):
         cur.execute("UPDATE plan_de_cuentas SET activo = false WHERE id = %s", (com["id"],))
 
 
-def lineas_devengamiento(cur, t, etiqueta, P=None):
+def cobertura_payway(cur):
+    """Días cuyas ventas con tarjeta salen de los resúmenes de Payway (rango de fechas de venta) y
+    días cuyo QR sale del banco. Mismo criterio que la planilla de tarjetas (lotes)."""
+    cur.execute("SELECT min(fecha_venta) AS a, max(fecha_venta) AS b FROM tarjetas_payway WHERE tarjeta <> 'QR'")
+    rango = cur.fetchone() or {}
+    cur.execute("SELECT DISTINCT fecha_venta FROM tarjetas_payway WHERE tarjeta = 'QR'")
+    qr = {r["fecha_venta"] for r in cur.fetchall()}
+    return rango.get("a"), rango.get("b"), qr
+
+
+def _en_payway(fecha, cob):
+    a, b, _ = cob
+    return bool(a and a <= fecha <= b)
+
+
+def lineas_devengamiento(cur, t, etiqueta, P=None, cob=None):
     """Líneas del devengamiento de un turno: por tarjeta, Debe Aranceles Normales (arancel) y
-    Debe Aranceles por Pagos Anticipados (cobro anticipado) / Haber Aranceles devengados a descontar."""
+    Debe Aranceles por Pagos Anticipados (cobro anticipado) / Haber Aranceles devengados a descontar.
+    Los días que cubren los resúmenes de Payway (y los QR cargados del banco) no se devengan acá:
+    los devenga el asiento diario de Payway (/tarjetas/asientos_payway), igual que la planilla."""
     P = P or leer_parametros(cur)
+    cob = cob or cobertura_payway(cur)
+    f = t["fecha"] if hasattr(t["fecha"], "isoformat") else date.fromisoformat(str(t["fecha"]))
+    if _en_payway(f, cob):
+        t = {**t, **{k: 0 for k in ("visa_c", "visa_d", "master", "maestro", "amex", "otras_tarjetas", "propinas_tarjeta")}}
+    if f in cob[2]:
+        t = {**t, "qr": 0}
     por_tj = {}
     for r in filas_desde_turnos([t], P):
         a = por_tj.setdefault(r["tj"], [0.0, 0.0])
@@ -808,3 +831,156 @@ def liquidar_migradas(rehacer: bool = False, solo_borrar: bool = False, fecha: O
                 "sin_venta_detalle": sin_venta[:400]}
     finally:
         conn.close()
+
+
+# ---------------------------------------------------------------- asientos desde Payway (18-12-2026)
+# Emi (18-12-2026): el balance del CBC tiene que decir lo mismo que la planilla de tarjetas, cuya
+# fuente son los resúmenes de Payway (y el banco para los QR). Por eso, en los días que cubren:
+#  - Devengamiento: un asiento por fecha de venta (DEVENGAMIENTO_PAYWAY), por tarjeta:
+#      Debe Aranceles Normales (arancel) / Debe Aranceles por Pagos Anticipados (cobro anticipado)
+#      Haber Aranceles devengados a descontar.
+#    Se borra el devengamiento calculado que tenían los asientos de esos turnos.
+#  - Liquidación: un asiento por fecha de pago (LIQUIDACION_PAYWAY), complementario de la
+#    acreditación migrada (Debe Banco / Haber Tarjetas Pendientes por el neto, que no se toca):
+#      Debe Aranceles devengados a descontar + IVA CF + Percepción IVA + Retención IIBB
+#      Haber Tarj. Credit. Pend. Acreditacion (la suma: así baja por el presentado).
+#    Reemplaza los asientos LIQUIDACION_TARJETAS de esas fechas (calculados con lo de la cajera).
+# Se puede rehacer: borra y vuelve a armar lo del período. Sin aplicar=true solo informa.
+@router.post("/tarjetas/asientos_payway")
+def asientos_payway(desde: str, hasta: str, aplicar: bool = False):
+    conn = _conn()
+    try:
+        with conn.cursor() as cur:
+            cur.execute("SELECT pg_try_advisory_xact_lock(7340024) AS ok")
+            if not cur.fetchone()["ok"]:
+                raise HTTPException(409, "Ya se están armando; esperá a que termine.")
+            nombres = (CTA_NORMALES, CTA_ANTICIPADOS, CTA_A_DESCONTAR, CTA_TARJ_PEND, CTA_IVA_CF, CTA_PERCEP, CTA_RET_IIBB)
+            cur.execute("SELECT id, nombre FROM plan_de_cuentas WHERE nombre = ANY(%s)", (list(nombres),))
+            ids = {r["nombre"]: r["id"] for r in cur.fetchall()}
+            falta = [n for n in nombres if n not in ids]
+            if falta:
+                raise HTTPException(500, f"Faltan cuentas: {', '.join(falta)}")
+            cob = cobertura_payway(cur)
+            d0, d1 = date.fromisoformat(desde), date.fromisoformat(hasta)
+
+            # 1. Borrar lo anterior del período
+            cur.execute("""SELECT id FROM asientos WHERE tipo_origen IN ('DEVENGAMIENTO_PAYWAY', 'LIQUIDACION_PAYWAY',
+                           'LIQUIDACION_TARJETAS') AND fecha BETWEEN %s AND %s""", (d0, d1))
+            viejos = [r["id"] for r in cur.fetchall()]
+            if viejos:
+                if _existe_tabla(cur, "asiento_vinculos"):
+                    cur.execute("DELETE FROM asiento_vinculos WHERE id_origen = ANY(%s) OR id_cancelador = ANY(%s)",
+                                (viejos, viejos))
+                cur.execute("DELETE FROM asiento_lineas WHERE id_asiento = ANY(%s)", (viejos,))
+                cur.execute("DELETE FROM asientos WHERE id = ANY(%s)", (viejos,))
+            # devengamiento calculado de los turnos cubiertos por Payway
+            cur.execute("""SELECT t.* FROM turnos_caja t WHERE t.estado = 'CONTABILIZADO' AND t.id_asiento IS NOT NULL
+                           AND t.fecha BETWEEN %s AND %s ORDER BY t.fecha, t.caja""", (d0, d1))
+            turnos = cur.fetchall()
+            P = leer_parametros(cur)
+            quitado = {"normales": 0.0, "anticipados": 0.0}
+            turnos_tocados = 0
+            for t in turnos:
+                cur.execute("""SELECT id, id_cuenta, debe, haber FROM asiento_lineas
+                               WHERE id_asiento = %s AND id_cuenta = ANY(%s)""",
+                            (t["id_asiento"], [ids[CTA_NORMALES], ids[CTA_ANTICIPADOS], ids[CTA_A_DESCONTAR]]))
+                ls = cur.fetchall()
+                if not ls:
+                    continue
+                # se rehace con el criterio nuevo (si el día no está cubierto queda igual que antes)
+                for l in ls:
+                    if l["id_cuenta"] == ids[CTA_NORMALES]:
+                        quitado["normales"] += float(l["debe"] or 0) - float(l["haber"] or 0)
+                    elif l["id_cuenta"] == ids[CTA_ANTICIPADOS]:
+                        quitado["anticipados"] += float(l["debe"] or 0) - float(l["haber"] or 0)
+                cur.execute("DELETE FROM asiento_lineas WHERE id = ANY(%s)", ([l["id"] for l in ls],))
+                etiqueta = f"Turno {t['fecha']} caja {t['caja']} ({t.get('turno') or ''})"
+                nuevas = lineas_devengamiento(cur, t, etiqueta, P, cob)
+                _insertar_lineas(cur, t["id_asiento"], nuevas, ids)
+                for c, d, h, _ in nuevas:
+                    if c == CTA_NORMALES:
+                        quitado["normales"] -= d
+                    elif c == CTA_ANTICIPADOS:
+                        quitado["anticipados"] -= d
+                turnos_tocados += 1
+
+            # 2. Devengamiento por fecha de venta
+            cur.execute("SELECT * FROM tarjetas_payway WHERE fecha_venta BETWEEN %s AND %s ORDER BY fecha_venta, tarjeta",
+                        (d0, d1))
+            pv = cur.fetchall()
+            por_dia = {}
+            for p in pv:
+                if p["tarjeta"] != "QR" and not _en_payway(p["fecha_venta"], cob):
+                    continue
+                g = por_dia.setdefault(p["fecha_venta"], {})
+                a = g.setdefault(p["tarjeta"], [0.0, 0.0])
+                a[0] += float(p["arancel"] or 0)
+                a[1] += float(p["cobro_anticipado"] or 0)
+            dev = {"normales": 0.0, "anticipados": 0.0, "asientos": 0}
+            orden = ["Visa", "Master", "Amex", "Otras", "QR"]
+            for dia in sorted(por_dia):
+                lineas = []
+                for tj in sorted(por_dia[dia], key=lambda x: orden.index(x) if x in orden else 9):
+                    ar, cf = _r(por_dia[dia][tj][0]), _r(por_dia[dia][tj][1])
+                    if ar >= 0.01:
+                        lineas.append((CTA_NORMALES, ar, 0, f"Ventas {dia} - arancel {tj} (Payway)"))
+                    if cf >= 0.01:
+                        lineas.append((CTA_ANTICIPADOS, cf, 0, f"Ventas {dia} - pago anticipado {tj} (Payway)"))
+                    if ar + cf >= 0.01:
+                        lineas.append((CTA_A_DESCONTAR, 0, _r(ar + cf), f"Ventas {dia} - aranceles {tj} a descontar (Payway)"))
+                    dev["normales"] += ar
+                    dev["anticipados"] += cf
+                if not lineas:
+                    continue
+                cur.execute("""INSERT INTO asientos (tipo_origen, descripcion, fecha) VALUES ('DEVENGAMIENTO_PAYWAY', %s, %s)
+                               RETURNING id""", (f"Aranceles de tarjetas de las ventas del {dia} (resumen Payway)", dia))
+                _insertar_lineas(cur, cur.fetchone()["id"], lineas, ids)
+                dev["asientos"] += 1
+
+            # 3. Liquidación por fecha de pago
+            cur.execute("SELECT * FROM tarjetas_payway WHERE fecha_pago BETWEEN %s AND %s ORDER BY fecha_pago, tarjeta",
+                        (d0, d1))
+            pp = cur.fetchall()
+            por_pago = {}
+            for p in pp:
+                g = por_pago.setdefault(p["fecha_pago"], {})
+                a = g.setdefault(p["tarjeta"], [0.0] * 4)
+                a[0] += float(p["arancel"] or 0) + float(p["cobro_anticipado"] or 0)
+                a[1] += float(p["iva"] or 0)
+                a[2] += float(p["percepcion_iva"] or 0)
+                a[3] += float(p["retencion_iibb"] or 0)
+            liq = {"aranceles": 0.0, "iva": 0.0, "percepcion": 0.0, "iibb": 0.0, "asientos": 0}
+            for dia in sorted(por_pago):
+                lineas = []
+                for tj in sorted(por_pago[dia], key=lambda x: orden.index(x) if x in orden else 9):
+                    arcf, iva, pe, ib = (_r(x) for x in por_pago[dia][tj])
+                    desc = f"Liquidación {tj} {dia} (Payway)" if tj != "QR" else f"Cobros QR {dia} (banco)"
+                    for cta, v in ((CTA_A_DESCONTAR, arcf), (CTA_IVA_CF, iva), (CTA_PERCEP, pe), (CTA_RET_IIBB, ib)):
+                        if abs(v) >= 0.01:
+                            lineas.append((cta, v, 0, desc) if v > 0 else (cta, 0, -v, desc))
+                    tot = _r(arcf + iva + pe + ib)
+                    if abs(tot) >= 0.01:
+                        lineas.append((CTA_TARJ_PEND, 0, tot, desc) if tot > 0 else (CTA_TARJ_PEND, -tot, 0, desc))
+                    for k, v in (("aranceles", arcf), ("iva", iva), ("percepcion", pe), ("iibb", ib)):
+                        liq[k] += v
+                if not lineas:
+                    continue
+                cur.execute("""INSERT INTO asientos (tipo_origen, descripcion, fecha) VALUES ('LIQUIDACION_PAYWAY', %s, %s)
+                               RETURNING id""", (f"Deducciones de las liquidaciones del {dia} (resumen Payway)", dia))
+                _insertar_lineas(cur, cur.fetchone()["id"], lineas, ids)
+                liq["asientos"] += 1
+        if aplicar:
+            conn.commit()
+        else:
+            conn.rollback()
+        return {"aplicado": aplicar, "asientos_borrados": len(viejos), "turnos_rehechos": turnos_tocados,
+                "devengamiento_turnos_quitado": {k: _r(v) for k, v in quitado.items()},
+                "devengamiento_payway": {k: (_r(v) if k != "asientos" else v) for k, v in dev.items()},
+                "liquidaciones_payway": {k: (_r(v) if k != "asientos" else v) for k, v in liq.items()}}
+    finally:
+        conn.close()
+
+
+def _existe_tabla(cur, nombre):
+    cur.execute("SELECT to_regclass(%s) AS t", (nombre,))
+    return bool(cur.fetchone()["t"])
