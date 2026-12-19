@@ -1048,7 +1048,24 @@ Puente balance ↔ Tesorería (siempre visible en el cuadro de tarjetas): Tarjet
   - Macarons no entra en la tabla: sus picos son acciones puntuales con otras marcas (p. ej. Disney), no estacionalidad; van como fechas especiales de la empresa.
   - Se recalcula con todos los clientes cuando el CBC tenga años de historia de cada uno.
   - Dónde se carga: Configuración de Ventas del CBC (a construir); el parte de Google lo pide al CBC.
-- **Fechas especiales (a darles coeficiente):** generales: Día del Amigo, Día de los Enamorados, Navidad (24 abren de mañana hasta 16:30; 25 reabren desde 16:30). Propias de cada empresa: Día de la Madre (Betular), acciones con marcas (Macarons).
+- **Fechas especiales generales (18-12-2026, todas las empresas).** El coeficiente multiplica el valor esperado de ese día de la semana:
+
+| Fecha | Efecto | Coef. |
+|---|---|---|
+| Día del Padre (3er domingo de junio) | sube un poco (menos que el de la Madre) | ×1,15 |
+| Día de la Madre (3er domingo de octubre) | sube | ×1,40 |
+| Día del Amigo (20/7) | fuerte, todo reservado | ×1,50 |
+| San Valentín (14/2) | fuerte, todo reservado | ×1,50 |
+| 31/12 | flojo o cerrado | ×0,30 |
+| 1/1 | flojo o cerrado | ×0,30 |
+| Semana Santa (jueves y viernes santo) | sube (reuniones familiares) | ×1,20 |
+| Fin de semana largo | sube un poco (una noche y un almuerzo fuertes más, aunque mucha gente viaja) | el feriado se proyecta como un domingo y la víspera como un sábado |
+
+  - Navidad: el 24 abren de mañana hasta las 16:30 y el 25 reabren desde las 16:30.
+  - Lluvia o mucho calor bajan la venta ("cuando no hay sol no hay alegría"): no se proyecta, solo explica desvíos.
+  - Fuera de la lista: fiestas de empresas y vacaciones de invierno (ya están en el factor estacional de nov–dic y julio); elecciones y paros de transporte (no afectan: el que sale a cenar tiene auto); partidos de fútbol (bajan, pero sin fecha fija); Black Friday / Hot Sale (no aplica a gastronomía).
+  - Las fechas propias de cada empresa (aniversario, acciones con marcas como Macarons, cierre por vacaciones) no son parte de lo general; se verán aparte.
+  - Los coeficientes son el punto de partida: con un año de datos se ajustan comparando lo real contra lo esperado.
 - Días de apertura: se detectan solos por el patrón de las cajas. El 99% respeta el día de cierre para siempre (Tavlon es excepción: cambió varias veces).
 - Feriados: facturan al mediodía como un domingo; la víspera de feriado a la noche se comporta como un viernes/sábado.
 - Fechas especialísimas para todos: Día del Amigo y Día de los Enamorados. Navidad: la mayoría abre el 24 desde la mañana hasta las 16:30 y reabre el 25 desde las 16:30. Casos particulares (p. ej. Betular Patisserie): Día de la Madre muy fuerte.
