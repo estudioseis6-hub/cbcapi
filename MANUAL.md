@@ -1006,7 +1006,7 @@ Criterio provisorio de Emi para el cierre: todas las acreditaciones de tarjetas 
 ### Íconos: cada servicio tiene el suyo (Emi, 19-12-2026)
 - La idea es que **cada servicio tenga su propio ícono**, el mismo en el teléfono, en la pestaña y en el título de la pantalla, para que no compitan dos logos:
   - **CBC (web):** el 6 azul plano con el círculo celeste (`/iconos/cbc-*`).
-  - **Parte diario (teléfono):** el 6 azul con relieve sobre disco azul oscuro (`/iconos/parte-*`; en el teléfono, la versión con fondo gris `-v2`). Desde el 19-12-2026 también es el del título del parte (sin borde blanco), en lugar del logo del CBC.
+  - **Parte diario (teléfono):** el 6 azul con relieve sobre disco azul oscuro (`/iconos/parte-*`; en el teléfono, la versión con fondo gris `-v2`). El título del parte sigue con el logo del CBC en círculo blanco: se probó el de la app y Emi lo descartó (19-12-2026, sin contraste sobre el fondo azul).
   - **Cierre de turno:** el 6 negro con el círculo gris (`/iconos/cierre-*`), el mismo para todas las empresas.
   - **Avisos ¡ALERTA!:** círculo rojo con "!" (`/iconos/alerta-*`); los avisos de rutina usan el del parte.
 
