@@ -1143,3 +1143,18 @@ reparten. Cuando se sume un cliente al cierre de turno, se agrega su fila acá.
 - **Ajuste de saldo** (`POST /tarjetas/ajustar_saldo?fecha&saldo_correcto[&cuenta=CODIGO][&aplicar=true]`): lo que no se puede probar con la fuente va a una **cuenta de resultado**, nunca a una transitoria "a conciliar" (Emi, 18-12-2026). Aplicado: 412.007,30 al 30/11/2025 a Aranceles Normales (noviembre se registró con las acreditaciones por el neto y los resúmenes de noviembre ya no existen en Payway; el saldo correcto es 1.850.400); 237.670,26 al 31/12/2025 a Errores de Cobro (226.350 de QR declarados de más por la cajera, 4 y 5/12, más 11.320 del QR del 22/12, que quedó **sin confirmar contra el extracto del Santander**: la tabla tiene ese QR en 92.671 y el CBC viejo acreditó 81.112).
 - **Hecho de más, sin pedirlo (18-12-2026):** se corrió `asientos_payway` sobre enero a noviembre 2026. **No está controlado contra la planilla** y no se hicieron ajustes de saldo en esos meses. Emi pidió parar ahí.
 - **Próximo paso:** comparar las tres cosas: el balance de Emi, el balance del CBC nuevo y la tabla de tarjetas, en diciembre 2025. Lo que difiera en el balance de Emi es lo que se corrige allá; decidir después qué hacer con enero a noviembre 2026.
+
+## Avisos en el teléfono del socio (18-12-2026, definido con Emi)
+- **Qué llega:** un aviso de rutina por cada cierre de turno ("Esmeralda · noche $3.542.510" / "Aviso de rutina · Johana · caja OK")
+  y **¡ALERTA!** cuando faltó plata por encima del margen (Inicio J21 del cliente) ("¡ALERTA! Faltó $28.160") o cuando la
+  facturación alcanzada no llega a la necesaria, igual que la Caja ("¡ALERTA! Fiscalización Insuf."). Las alertas llevan un
+  círculo rojo con "!" y vibran tres veces; el texto y el color de la notificación los pone el teléfono.
+- **Quién:** cada clave de la hoja Accesos (BASE Parte Diario) recibe los avisos de sus empresas. Columna E "Avisos": vacío =
+  todo; ALERTAS = solo alertas (Alejandro). Emi recibe todo.
+- **Cómo:** el socio toca "Activar" en la franja del Parte Diario (cbcfront /parte/); el teléfono queda anotado en el CBC
+  (tabla avisos_suscripciones, POST /avisos/suscribir). El script "Parte Diario Socios" corre avisosRevisar() cada 5 minutos:
+  mira la hoja Datos, toma los turnos nuevos de los últimos 3 días y llama a POST /avisos/enviar (avisos.py firma y envía el push).
+  Prueba: avisosPrueba() en ese script, solo a la clave de Emi. Estado: GET /avisos/estado?token=… (token del script).
+- **Límites:** Android los muestra siempre; iPhone solo si el parte está agregado a inicio. Para que aparezca el cartel en
+  pantalla, en Android tiene que estar permitido "emergente" en las notificaciones de la app. No se puede usar un sonido propio
+  (haría falta una app nativa).
