@@ -1082,6 +1082,11 @@ Parámetros: Configuración → 5. Tarjetas (tabla `tarjetas_parametros`, cada v
 | b | **%FCE** | formalización configurada para cobros en efectivo: qué parte de lo cobrado en efectivo se factura (Configuración / Inicio J13; 5% en todas las empresas desde el 14-12-2026) |
 | c | **%FMN** | formalización mínima necesaria = mín(100%, %CME + %FCE × (1 − %CME)) |
 | d | **%FAL** | formalización alcanzada |
+**Operaciones netas, no "ventas netas" (cambio de premisa, 18-12-2026, decidido con Emi para un lenguaje común):**
+antes el parte llamaba "Ventas netas" a operaciones brutas − descuentos/invitaciones − errores; ahora ese número se
+llama **Operaciones netas** (incluye IVA e INA, es lo que el socio compara con Fudo/Maxirest). "Ventas netas" queda
+solo para el resultado sin impuestos, como en el balance. Aplicado en el Parte Diario Socios (versión 26: bloque
+"OPERACIONES", "Operaciones netas del día / acumuladas / proyectadas") y en la Comparativa (maqueta).
 Formato: tres letras, sin puntos, en mayúscula (%FAL y no %FA, para no confundirlo con Factura A).
 Las letras a_ b_ c_ d_ se mantienen delante en el parte diario y el cierre de turno.
 Aplicado el 14-12-2026 en: CBC (cierre de turno, Ventas gráficos y ratios, Ventas detalladas por día,
