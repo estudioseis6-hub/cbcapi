@@ -24,6 +24,16 @@ import db
 
 router = APIRouter()
 
+# Huella (sha256) de la clave que usa el script "Parte Diario Socios" para pedir envíos.
+# La clave no está en el código: solo en ese script.
+HUELLA_SCRIPT = "6e866b62162a57bb6b6d72e1179d6764c4e9449a2402d5ef75bdd8921c569813"
+
+
+def _token_ok(t):
+    import hashlib
+    t = str(t or "")
+    return bool(t) and (hashlib.sha256(t.encode()).hexdigest() == HUELLA_SCRIPT or t == _cfg("token_cierre"))
+
 
 def _b64(b: bytes) -> str:
     return base64.urlsafe_b64encode(b).rstrip(b"=").decode()
@@ -106,7 +116,7 @@ async def baja(request: Request):
 async def enviar(request: Request):
     """Lo llama el cierre de turno de Google. {token, claves:[...], avisos:[{tipo,titulo,cuerpo,url}]}"""
     d = await request.json()
-    if not d.get("token") or d.get("token") != _cfg("token_cierre"):
+    if not _token_ok(d.get("token")):
         raise HTTPException(403, "Token inválido.")
     claves = [str(c) for c in (d.get("claves") or []) if c]
     avisos = d.get("avisos") or []
@@ -147,7 +157,7 @@ async def enviar(request: Request):
 @router.get("/avisos/estado")
 def estado(token: str = ""):
     """Para el estudio: cuántos teléfonos hay por clave (pide el token del cierre)."""
-    if token != _cfg("token_cierre"):
+    if not _token_ok(token):
         raise HTTPException(403, "Token inválido.")
     conn = db.conectar(sistema=True)
     try:
