@@ -121,6 +121,11 @@ def valor_esperado(por_dia, hasta, meses, campos, feriados=None):
     feriados = feriados_db() if feriados is None else feriados
     h = _d(hasta)
     desde = menos_meses(h, meses) + timedelta(days=1)
+    # Un día sin cargar no es un día sin ventas: si la empresa tiene menos historia, la base
+    # arranca en el primer día cargado dentro de la ventana (18-12-2026).
+    cargados = [f for f in por_dia if desde.isoformat() <= f <= hasta]
+    if cargados:
+        desde = max(desde, _d(min(cargados)))
     cal = [0] * 7
     tot = [{c: 0.0 for c in campos} for _ in range(7)]
     con = [0] * 7

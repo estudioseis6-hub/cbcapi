@@ -1152,6 +1152,7 @@ Parámetros: Configuración → 4. Ventas y cajas (margen a facturar, exceso ace
 - En el tablero: indicador "Proyección del mes" (acumulado + esperado) y barras punteadas con el valor esperado de cada día que falta.
 - **Desde 18-12-2026 incluye los parámetros generales** (Patrones del sector), igual en el CBC y en el parte de Google:
   - Cada día se proyecta según su **tipo**: fecha especial → su propio día de la semana × su coeficiente (pisa la regla de feriado; Navidad 24 y 25 ×0,40); feriado → como un domingo; víspera de feriado → como un sábado; si no, su día.
+  - **Base = últimos 3 meses, desde el primer día cargado dentro de ese período** (18-12-2026; antes: últimos 3 meses a secas, y lo no cargado contaba como cero). Un día sin cargar no es un día sin ventas; un día cerrado dentro de la base sí cuenta cero. Cuando se carga más historia para atrás, la base se ajusta sola.
   - **Base sin distorsiones**: cada día de los últimos 3 meses se divide por su coeficiente de fecha especial y por el factor estacional de su mes, y cuenta en el día de la semana con que se proyecta. Así la base queda en "días normales".
   - **Día que falta** = valor esperado de su tipo × factor estacional de su mes ÷ 100 × coeficiente de fecha especial.
   - Ejemplo: un sábado de diciembre = sábado normal de la base × 1,11; el 24/12 (jueves) = jueves normal × 1,11 × 0,40.
