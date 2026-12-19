@@ -1034,7 +1034,21 @@ Puente balance ↔ Tesorería (siempre visible en el cuadro de tarjetas): Tarjet
 - Para medir cuánto le erramos: guardar la "foto" diaria de la proyección; la del día 1 mide el método. Los meses pasados se pueden reconstruir (la fórmula es fija).
 
 **Patrones del sector (de Emi):**
-- Meses fuertes: noviembre, diciembre, marzo. Flojos: mayo, junio, julio. → con 3 meses de ventana hará falta un **factor estacional** por mes (cuando haya un año de datos, lo calcula el sistema).
+- (Antes: "Meses fuertes: noviembre, diciembre, marzo. Flojos: mayo, junio, julio". Lo revisamos juntos con datos reales el 18-12-2026 y quedó la tabla de abajo.)
+- **Criterio de proyección único para todo el universo (18-12-2026):** parte diario de Google, comparativa, tablero y CBC usan el mismo cálculo (Fórmulas §3 y §4: últimos 3 meses ÷ días del calendario), más el factor estacional, feriados y fechas especiales cuando estén configurados.
+- **Factor estacional del sector (18-12-2026), uno solo para todas las empresas** (100 = mes normal):
+
+| Ene | Feb | Mar | Abr | May | Jun | Jul | Ago | Sep | Oct | Nov | Dic |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| 97 | 93 | 104 | 98 | 97 | 99 | 108 | 101 | 97 | 101 | 99 | 106 |
+
+  - Cómo salió: ventas mensuales de 3 clientes con historia (uno 2022–2026, otro 2023–2025, un restaurante de pastas 2025–2026). Cada mes ÷ promedio móvil centrado de 12 meses (saca la inflación: comparar contra el promedio del año inflaría los últimos meses), promedio por mes ponderado por años de datos, normalizado a 1200.
+  - Lectura: febrero el más flojo (fin del verano, mes corto); marzo fuerte (vuelve la rutina); julio el más fuerte (vacaciones de invierno, frío); diciembre fuerte (fiestas, despedidas, aguinaldo); enero levemente flojo y desparejo según el local; noviembre normal. Las pastas bajan con el calor (octubre–noviembre) y suben en julio–agosto.
+  - Uso en la proyección: como la base son los 3 meses anteriores, cada día que falta se multiplica por coef. del mes proyectado ÷ promedio de los coef. de los meses de la base. Ej.: enero (base oct–dic = 103) → × 97/103; julio (base abr–jun = 98) → × 108/98.
+  - Macarons no entra en la tabla: sus picos son acciones puntuales con otras marcas (p. ej. Disney), no estacionalidad; van como fechas especiales de la empresa.
+  - Se recalcula con todos los clientes cuando el CBC tenga años de historia de cada uno.
+  - Dónde se carga: Configuración de Ventas del CBC (a construir); el parte de Google lo pide al CBC.
+- **Fechas especiales (a darles coeficiente):** generales: Día del Amigo, Día de los Enamorados, Navidad (24 abren de mañana hasta 16:30; 25 reabren desde 16:30). Propias de cada empresa: Día de la Madre (Betular), acciones con marcas (Macarons).
 - Días de apertura: se detectan solos por el patrón de las cajas. El 99% respeta el día de cierre para siempre (Tavlon es excepción: cambió varias veces).
 - Feriados: facturan al mediodía como un domingo; la víspera de feriado a la noche se comporta como un viernes/sábado.
 - Fechas especialísimas para todos: Día del Amigo y Día de los Enamorados. Navidad: la mayoría abre el 24 desde la mañana hasta las 16:30 y reabre el 25 desde las 16:30. Casos particulares (p. ej. Betular Patisserie): Día de la Madre muy fuerte.
