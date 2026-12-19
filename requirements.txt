@@ -6,3 +6,4 @@ python-dotenv
 google-generativeai
 pillow
 python-multipart
+pywebpush

@@ -83,6 +83,18 @@ app.include_router(ventas_router)
 from tarjetas import router as tarjetas_router, asegurar_esquema as _tarjetas_esquema
 app.include_router(tarjetas_router)
 
+from avisos import router as avisos_router, asegurar_esquema as _avisos_esquema
+app.include_router(avisos_router)
+
+
+@app.on_event("startup")
+def _avisos_inicio():
+    try:
+        _avisos_esquema()
+    except Exception as e:
+        print('avisos esquema:', e)
+
+
 from proyeccion import router as proyeccion_router
 app.include_router(proyeccion_router)
 

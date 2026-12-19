@@ -172,7 +172,8 @@ _CAJERO = [
     ("GET", r"/plan_cuentas"), ("GET", r"/titulares"),
 ]
 # Rutas abiertas sin sesión (ingreso, y el ping que mantiene despierto el servidor)
-_ABIERTAS = [r"/", r"/ping", r"/auth/login", r"/auth/control", r"/docs", r"/openapi\.json"]
+_ABIERTAS = [r"/", r"/ping", r"/auth/login", r"/auth/control", r"/docs", r"/openapi\.json",
+             r"/avisos/vapid", r"/avisos/suscribir", r"/avisos/baja", r"/avisos/enviar", r"/avisos/estado"]
 
 
 def _coincide(lista, metodo, ruta):
