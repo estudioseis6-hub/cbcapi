@@ -3,6 +3,25 @@
 
 ---
 
+## ÍNDICE — qué leer según el tema (para no leer el manual entero; 19-12-2026)
+**Regla de uso (Claude):** al empezar una conversación, leer solo esta sección, "Las tres preguntas", "Principios de diseño" y la LISTA ÚNICA DE PENDIENTES. De ahí, leer **solo** las secciones del tema que se trabaja (buscar el título con grep, no leer el archivo entero). Lo que se decide se anota en la sección del tema antes de cerrar la conversación; lo que no está acá, para la conversación siguiente no existe.
+
+| Tema | Secciones a leer (buscar por título) |
+|---|---|
+| Siempre, al arrancar | Las tres preguntas · Principios de diseño · LISTA ÚNICA DE PENDIENTES (Parte 3) |
+| Parte diario, comparativa, avisos | Pantallas de Ventas · Links activos · Avisos en el teléfono del socio · Textos estándar para socios por WhatsApp · Íconos (Guía de diseño) |
+| Proyección de ventas | Proyección de ventas y patrones del sector · Fórmulas §4 (proyeccion.py) |
+| Subdiarios previos / cierre de turno / clientes | VENTAS — cierre de turno · Fórmulas §2 Formalización · Fórmulas §3 Tablero · Pendientes de ventas · Empresas, usuarios y accesos |
+| Tarjetas (Payway) | Fórmulas §1 Tarjetas · Circuito de tarjetas y proyección · Criterio de devengamiento de aranceles · Cuentas de tarjetas en el cuadro de resultados · Tarjetas: diciembre 2025 terminado |
+| Balance, asientos, mayor | BALANCE — cómo funciona · El mecanismo de asientos · MAPA registros patrimoniales · Reglas obligatorias de asientos · Cómo se arma el balance y controles de cierre · Parte 2.5 |
+| Tesorería y Cuenta Corriente | TESORERÍA · CUENTA CORRIENTE · Bugs corregidos (3-12-2026) |
+| RRHH y liquidaciones | RRHH y LIQUIDACIONES · Detalles técnicos de Liquidaciones |
+| Arquitectura, archivos, código | Parte 2 (Arquitectura · Mapa de archivos · Multi-empresa por dentro) |
+| Diseño y estilo | Principios de diseño · Guía de diseño del CBC |
+| IVA / ARCA / AFIP | Pendiente importante — IVA de ventas según ARCA · Planes de AFIP |
+
+---
+
 ## Las tres preguntas (lo esencial, antes que todo)
 Para Emi la contabilidad se traduce en responder **tres preguntas**, en este orden. Todo lo que el CBC
 muestre a socios y a quien decide parte de acá; lo demás (costos, sueldos, días y turnos, caja,
