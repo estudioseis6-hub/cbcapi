@@ -701,6 +701,13 @@ entró al CBC ("Ingre. x Vtas.") tiene que coincidir con el rendido en efectivo 
 
 # PARTE 3 — PENDIENTES (lista viva, actualizar seguido)
 
+## Pendientes del parte diario, proyección y subdiarios previos (19-12-2026)
+- **Macarons: completar el año 2026 en el subdiario previo** (falta de enero a agosto). Septiembre y octubre se cargaron el 19-12-2026 desde "Macarons Subdiario anual 2026_OK (2).xlsx" (cajas 1 a 4 + IDCC, OP y Errores), verificado caja por caja contra el Excel (brutas 764.855.300; diferencias de adición iguales).
+- Cargar los feriados de 2027 (Configuración → 5. Tarjetas) antes de enero: sin ellos la proyección no los ve.
+- Pantalla "Proyección: parámetros y desvíos" (solo lectura) — primero la maqueta.
+- Configuración propia de cada empresa: fechas en que no abre y fechas propias.
+- Comparativa del parte diario: aprobada la maqueta, falta subirla (leyenda de proyectadas con el criterio nuevo).
+
 ## Pendientes multi-empresa (7-12-2026)
 - Socio: que no le aparezcan los botones de cargar; que los errores muestren el motivo del servidor
   ("Tu usuario es de solo lectura") en vez de "Error al guardar" (cambio de pantalla → maqueta).
