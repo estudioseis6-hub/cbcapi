@@ -688,25 +688,53 @@ entró al CBC ("Ingre. x Vtas.") tiene que coincidir con el rendido en efectivo 
 - La caja en pesos da muy negativa en el CBC (≈ −117M): según Tesorería faltan registrar aportes de capital.
 - La razón social es Entre Vías S.A. (no SRL).
 
-## Pendiente de charlar (Emi)
-- **Emi revisa cómo quedó Configuración** (13-12-2026): la sección nueva 5. Tarjetas (tasas, plazos y feriados de Payway con vigencias) y la renumeración (6. Usuarios, 7. Sigamos configurando).
-- Devengamiento de cuentas mensuales no pagadas ni facturadas (aviso "faltan devengar cuentas mensuales").
-- Columnas F / E / I (y una cuarta) de Patrimonio Detallado (DA:DD).
-- Valuación de dólares al cierre y diferencia por tenencia.
-- Tarjetas: Payway / Getnet, cobrado con tarjeta en el mes vs acreditado → Tarjetas Pendientes de Acreditación.
-- Cómo entra el archivo de sueldos al balance.
-- Correspondencia fija (o no) entre las 282 cuentas del CBC viejo y las líneas del Cuadro de Resultados.
-- Multi-empresa: un solo sistema con empresa en cada registro + usuarios/roles (modelo ARCA/home banking). Emi está de
-  acuerdo con la dirección; decidir antes de cargar un segundo cliente real.
-
 # PARTE 3 — PENDIENTES (lista viva, actualizar seguido)
 
-## Pendientes del parte diario, proyección y subdiarios previos (19-12-2026)
-- **Macarons: completar el año 2026 en el subdiario previo** (falta de enero a agosto). Septiembre y octubre se cargaron el 19-12-2026 desde "Macarons Subdiario anual 2026_OK (2).xlsx" (cajas 1 a 4 + IDCC, OP y Errores), verificado caja por caja contra el Excel (brutas 764.855.300; diferencias de adición iguales).
+## LISTA ÚNICA DE PENDIENTES (19-12-2026)
+> Regla: **todo pendiente se anota acá**, en una línea, con la sección donde está el detalle. Cuando se resuelve, se borra de la lista (el detalle queda en su sección). Si un pendiente aparece en otra parte del manual y no está acá, se suma acá.
+
+**Parte diario, proyección y subdiarios previos**
+- Macarons: completar el año 2026 en el subdiario previo (falta enero a agosto; septiembre y octubre cargados el 19-12-2026 desde "Macarons Subdiario anual 2026_OK (2).xlsx", verificado caja por caja: brutas 764.855.300).
 - Cargar los feriados de 2027 (Configuración → 5. Tarjetas) antes de enero: sin ellos la proyección no los ve.
-- Pantalla "Proyección: parámetros y desvíos" (solo lectura) — primero la maqueta.
-- Configuración propia de cada empresa: fechas en que no abre y fechas propias.
-- Comparativa del parte diario: aprobada la maqueta, falta subirla (leyenda de proyectadas con el criterio nuevo).
+- Pantalla "Proyección: parámetros y desvíos" (solo lectura), primero la maqueta. Incluye la foto diaria de la proyección para medir el error. (Proyección de ventas y patrones del sector)
+- Configuración propia de cada empresa: fechas en que no abre y fechas propias. (Proyección de ventas y patrones del sector)
+- Comparativa del parte diario: maqueta aprobada, falta subirla con la leyenda nueva de proyectadas.
+- Esmeralda: falta el mail de administración de Fernando para compartir el previo; mensaje del cierre para la cajera; Emi revisa en su Excel el 9/12 Noche (brutas y diferencia no cierran).
+- Avisos: que los socios toquen "Activar" (texto estándar 2); propuesta sin aprobar: que tocar un aviso abra ese día y turno. (Avisos en el teléfono del socio)
+- Subdiarios de Google: corregir la fórmula del INA (sobre la operación después de invitaciones y errores de mesa) y separar errores en mesa y cobro; primero el MODELO. (Pendientes de ventas)
+
+**Tarjetas y balance de Tavlon**
+- Comparar las tres cosas en diciembre 2025: balance de Emi, balance del CBC nuevo y tabla de tarjetas (Emi cuenta el suyo). (Tarjetas: diciembre 2025 terminado)
+- Enero a noviembre 2026: los asientos desde Payway están aplicados pero sin controlar contra la planilla; no tocar sin pedido. (Tarjetas: diciembre 2025 terminado)
+- QR en los asientos de los turnos; fijar hasta qué fecha está revisada la tabla de tarjetas; confirmar el QR de 11.320 del 22/12. (Pendientes anotados el 18-12-2026)
+- Separar en el cierre de turno tarjetas de QR; foto del cierre del posnet de Tavlon con QR; posibles duplicados sin concepto del 23, 27 y 28/12/2025. (Fórmulas §1, Cobros por QR)
+- Lo cobrado con otras terminales (no Payway) hoy va con las condiciones de Payway. (Parte 1, cierre de turno)
+- Propinas no pagadas en la noche: que la proyección muestre esa salida; la proyección de Tesorería todavía no toma la planilla de tarjetas. (Fórmulas §1)
+- Comparación con el balance de Emi, lo que sigue en la lista: no habituales (dic-25, feb, mar, may, ago, sep-26), INA feb/mar-26, IVA/INA según ARCA (faltan archivos), Ingresos Brutos, comisiones de tarjetas, sueldos (imputación y aguinaldo jun-26), cursos de manipulación, gastos bancarios dic/ene, clasificación dentro de mercadería. (Comparación CBC nuevo vs balance de Emi)
+- Regenerar los asientos de turnos con el cálculo nuevo en los meses que faltan (solo se aplicó a nov-25). (Asientos de turnos migrados)
+- IVA según ARCA: pantalla para subir el Excel de Mis comprobantes; cargar pagos de IVA e IIBB; charlar el tratamiento de invitaciones y errores respecto de lo facturado e informal. (Pendiente importante — IVA de ventas según ARCA)
+- Dólares: definir con Emi USD 40 "Definir Cuenta" (24/02/26), Shopify USD 20 (04/03/26), DJ USD 400 y redes USD 80 (el pago tiene que cancelar la factura). (Movimientos en dólares)
+
+**Charlar con Emi** (antes "Pendiente de charlar")
+- Emi revisa cómo quedó Configuración (5. Tarjetas y renumeración).
+- Devengamiento de cuentas mensuales no pagadas ni facturadas.
+- Columnas F / E / I (y una cuarta) de Patrimonio Detallado (DA:DD).
+- Valuación de dólares al cierre y diferencia por tenencia.
+- Tarjetas Payway / Getnet: cobrado en el mes vs acreditado.
+- Cómo entra el archivo de sueldos al balance (módulo de sueldos: tema grande; "Liquidar" hoy no devenga nada). (Parte 1, Sueldos; Prioridad 2)
+- Correspondencia entre las 282 cuentas del CBC viejo y las líneas del Cuadro de Resultados.
+- Multi-empresa: decidir antes de cargar un segundo cliente real.
+- Entrada del socio: pensado en voz alta, nada definido. (Pendiente de diseño — Entrada del socio)
+
+**Sistema (CBC)**
+- Multi-empresa: el socio no ve botones de cargar y los errores dicen el motivo; alta de fondos en la pantalla Fondos (hoy 10 slots fijos); balance comparativo entre empresas. (Pendientes multi-empresa)
+- Planes de AFIP: alta de plan que arme el asiento; limpiar las proyecciones de Tesorería del 7-12-2026; revisar los resarcitorios. (Planes de AFIP)
+- Cierre: provisiones marcadas como tales; aviso de proveedor con saldo a favor sin explicación; aviso de compras recurrentes que faltan en el mes. (Cómo se arma el balance)
+- IVA a Pagar / Ganancias a Pagar: asiento de cierre periódico. (Pendiente de diseño — IVA a Pagar)
+- Cargar el CUIT real de 8 titulares que quedaron sin CUIT. (Pendiente — Titulares con CUIT duplicado)
+- Validación de Nivel 6 repetido en el plan de cuentas. (Parte 2, plan de cuentas)
+- Cheques de Apertura / Vencimientos: revisar si falta algo. (Prioridad 1)
+- Heredados: cod1–cod10 con doble uso; punto de venta y número separados; validación de rubro; filtros de Tesorería tipo checkbox; anexo Movimientos Agrupados; carga masiva por Excel para cliente nuevo; corrección de un mes liquidado; pago parcial con cheque; doble Enter; Circuito F y CircuitoF.js/CargaAutomatica.js con Tomy; mes de corte y Saldos Iniciales; dónde mostrar IVA Crédito Fiscal. (Otros pendientes conocidos)
 
 ## Pendientes multi-empresa (7-12-2026)
 - Socio: que no le aparezcan los botones de cargar; que los errores muestren el motivo del servidor
