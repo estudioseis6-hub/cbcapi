@@ -1148,7 +1148,14 @@ Parámetros: Configuración → 4. Ventas y cajas (margen a facturar, exceso ace
 ## 4. Proyección del mes (proyeccion.py — la usan el parte diario y el tablero, 13-12-2026)
 - Proyección = acumulado real del mes + Σ, por cada día que falta, el valor esperado de su día de la semana (sección 3).
 - En el tablero: indicador "Proyección del mes" (acumulado + esperado) y barras punteadas con el valor esperado de cada día que falta.
-- Pendiente: factor estacional por mes, feriados y vísperas, fechas especiales; foto diaria de la proyección para medir el error (la del día 1 mide el método).
+- **Desde 18-12-2026 incluye los parámetros generales** (Patrones del sector), igual en el CBC y en el parte de Google:
+  - Cada día se proyecta según su **tipo**: fecha especial → su propio día de la semana × su coeficiente (pisa la regla de feriado; Navidad 24 y 25 ×0,40); feriado → como un domingo; víspera de feriado → como un sábado; si no, su día.
+  - **Base sin distorsiones**: cada día de los últimos 3 meses se divide por su coeficiente de fecha especial y por el factor estacional de su mes, y cuenta en el día de la semana con que se proyecta. Así la base queda en "días normales".
+  - **Día que falta** = valor esperado de su tipo × factor estacional de su mes ÷ 100 × coeficiente de fecha especial.
+  - Ejemplo: un sábado de diciembre = sábado normal de la base × 1,06; el 24/12 (jueves) = jueves normal × 1,06 × 0,40.
+  - Feriados: tabla de Configuración → 5. Tarjetas, sin "Nochebuena" ni "Fin de año" (no son feriados). Hay que cargar los de 2027.
+  - Los parámetros los da el CBC en GET /proyeccion/parametros (solo lectura); el parte de Google los lee de ahí.
+- Pendiente: foto diaria de la proyección para medir el error (la del día 1 mide el método); fechas propias de cada empresa.
 
 ## Pantallas de Ventas (14-12-2026)
 - **Ventas detalladas por día**: la guía de control del estudio, "nuestra plataforma donde está todo". Lo declarado en cada cierre de turno, un renglón por día, con las 44 columnas y el orden del Resumen mensual del subdiario (mismos cálculos). Se elige el mes (abre en el mes en curso). Se irá ampliando.
