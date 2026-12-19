@@ -1158,3 +1158,26 @@ reparten. Cuando se sume un cliente al cierre de turno, se agrega su fila acá.
 - **Límites:** Android los muestra siempre; iPhone solo si el parte está agregado a inicio. Para que aparezca el cartel en
   pantalla, en Android tiene que estar permitido "emergente" en las notificaciones de la app. No se puede usar un sonido propio
   (haría falta una app nativa).
+
+## Textos estándar para socios por WhatsApp (18-12-2026)
+Usar siempre estos dos textos; solo se cambian [NOMBRE], [EMPRESA/S] y el link personal (?k= de su fila en Accesos).
+Para una sola empresa se saca "Arriba elegís la empresa;". Antes de mandarlo, probar el link.
+
+**1. Acceso al Parte Diario (instalarlo como app)** — base: el que se mandó a Gustavo (Esmeralda), aprobado por Emi.
+```
+Hola [NOMBRE]! Te paso el acceso al Parte Diario de [EMPRESA/S]. Arriba elegís la empresa; con las flechas pasás de día y tocando la fecha se abre el almanaque para ir a cualquier día o ver el resumen del mes.
+https://cbcfront.vercel.app/parte/?k=[CLAVE]
+Para tenerlo como app: en Android, menú ⋮ → "Agregar a pantalla principal". En iPhone, desde Safari, botón compartir → "Agregar a inicio".
+Es el primer paso del nuevo Sistema de informacion CBC, que vamos a instalar en breve: un sistema web  con la información en la nube y actualizada día a día. En el teléfono vas a tener, además de este  parte, los indicadores económicos y financieros mas relevantes. Y desde la computadora, entrando a la web, vas a ver los informes completos.
+Es un link personal, no lo compartas.
+```
+
+**2. Activar los avisos** — se manda después de que ya lo tiene instalado.
+```
+Hola [NOMBRE]! Sumamos avisos al Parte Diario de [EMPRESA/S], para que no tengas que entrar a mirar: el teléfono te avisa solo.
+• Aviso de rutina: cada vez que se cierra un turno te llega el total vendido, quién cerró y si la caja dio bien.
+• ¡ALERTA! (con el círculo rojo): solo cuando pasa algo que hay que mirar: cuando en un turno faltó plata en la caja, o cuando se facturó menos de lo necesario (Fiscalización Insuf.).
+Para activarlos: abrí el Parte Diario desde el ícono y tocá "Activar" en la franja de arriba, y después "Permitir". Se hace una sola vez.
+Si querés que el aviso aparezca en pantalla: mantené apretado el ícono del Parte Diario → Información de la app → Notificaciones, y activá "Mostrar como emergente".
+Tocando cualquier aviso se abre el parte.
+```
