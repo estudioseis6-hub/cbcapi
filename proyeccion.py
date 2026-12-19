@@ -33,7 +33,7 @@ def menos_meses(d, n):
 
 # ---------------------------------------------------------------- parámetros generales (MANUAL, Patrones del sector, 18-12-2026)
 # Viven en el sistema, no se configuran. Se ven en la pantalla "Proyección: parámetros y desvíos".
-FACTOR_ESTACIONAL = {1: 97, 2: 93, 3: 104, 4: 98, 5: 97, 6: 99, 7: 108, 8: 101, 9: 97, 10: 101, 11: 99, 12: 106}
+FACTOR_ESTACIONAL = {1: 97, 2: 98, 3: 101, 4: 99, 5: 95, 6: 100, 7: 104, 8: 99, 9: 98, 10: 98, 11: 100, 12: 111}  # por día normal
 COEF_FECHA = {  # fecha especial general → coeficiente sobre el valor esperado de su día de la semana
     "padre": 1.15, "madre": 1.40, "amigo": 1.50, "san_valentin": 1.50,
     "31_12": 0.30, "1_1": 0.30, "semana_santa": 1.20, "24_12": 0.40, "25_12": 0.40,

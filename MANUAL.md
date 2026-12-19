@@ -1036,15 +1036,17 @@ Puente balance ↔ Tesorería (siempre visible en el cuadro de tarjetas): Tarjet
 **Patrones del sector (de Emi):**
 - (Antes: "Meses fuertes: noviembre, diciembre, marzo. Flojos: mayo, junio, julio". Lo revisamos juntos con datos reales el 18-12-2026 y quedó la tabla de abajo.)
 - **Criterio de proyección único para todo el universo (18-12-2026):** parte diario de Google, comparativa, tablero y CBC usan el mismo cálculo (Fórmulas §3 y §4: últimos 3 meses ÷ días del calendario), más el factor estacional, feriados y fechas especiales cuando estén configurados.
-- **Factor estacional del sector (18-12-2026), uno solo para todas las empresas** (100 = mes normal):
+- **Índice estacional del sector (18-12-2026), uno solo para todas las empresas, por día normal** (100 = día promedio del año):
 
 | Ene | Feb | Mar | Abr | May | Jun | Jul | Ago | Sep | Oct | Nov | Dic |
 |---|---|---|---|---|---|---|---|---|---|---|---|
-| 97 | 93 | 104 | 98 | 97 | 99 | 108 | 101 | 97 | 101 | 99 | 106 |
+| 97 | 98 | 101 | 99 | 95 | 100 | 104 | 99 | 98 | 98 | 100 | 111 |
+
+  - Cambio de premisa acordado (18-12-2026): antes el índice era del mes completo (Ene 97, Feb 93, Mar 104, Abr 98, May 97, Jun 99, Jul 108, Ago 101, Sep 97, Oct 101, Nov 99, Dic 106); ahora es **por día normal**, porque la proyección lo aplica día por día. Del índice mensual se descuentan los días de cada mes (febrero era flojo sobre todo por tener 28) y las fechas especiales, que ya se proyectan con su coeficiente (si no, el 24, 25 y 31 de diciembre se castigaban dos veces). Julio: las vacaciones de invierno están adentro del 104; si la pantalla de desvíos muestra que se proyecta corto, se pasa a un período de vacaciones con fechas.
 
   - Cómo salió: ventas mensuales de 3 clientes con historia (uno 2022–2026, otro 2023–2025, un restaurante de pastas 2025–2026). Cada mes ÷ promedio móvil centrado de 12 meses (saca la inflación: comparar contra el promedio del año inflaría los últimos meses), promedio por mes ponderado por años de datos, normalizado a 1200.
   - Lectura: febrero el más flojo (fin del verano, mes corto); marzo fuerte (vuelve la rutina); julio el más fuerte (vacaciones de invierno, frío); diciembre fuerte (fiestas, despedidas, aguinaldo); enero levemente flojo y desparejo según el local; noviembre normal. Las pastas bajan con el calor (octubre–noviembre) y suben en julio–agosto.
-  - Uso en la proyección: como la base son los 3 meses anteriores, cada día que falta se multiplica por coef. del mes proyectado ÷ promedio de los coef. de los meses de la base. Ej.: enero (base oct–dic = 103) → × 97/103; julio (base abr–jun = 98) → × 108/98.
+  - Uso en la proyección: como la base son los 3 meses anteriores, cada día que falta se multiplica por coef. del mes proyectado ÷ promedio de los coef. de los meses de la base. (En la fórmula: cada día de la base se divide por el índice de su mes y cada día que falta se multiplica por el del suyo.)
   - Macarons no entra en la tabla: sus picos son acciones puntuales con otras marcas (p. ej. Disney), no estacionalidad; van como fechas especiales de la empresa.
   - Se recalcula con todos los clientes cuando el CBC tenga años de historia de cada uno.
   - Dónde se carga: Configuración de Ventas del CBC (a construir); el parte de Google lo pide al CBC.
@@ -1152,7 +1154,7 @@ Parámetros: Configuración → 4. Ventas y cajas (margen a facturar, exceso ace
   - Cada día se proyecta según su **tipo**: fecha especial → su propio día de la semana × su coeficiente (pisa la regla de feriado; Navidad 24 y 25 ×0,40); feriado → como un domingo; víspera de feriado → como un sábado; si no, su día.
   - **Base sin distorsiones**: cada día de los últimos 3 meses se divide por su coeficiente de fecha especial y por el factor estacional de su mes, y cuenta en el día de la semana con que se proyecta. Así la base queda en "días normales".
   - **Día que falta** = valor esperado de su tipo × factor estacional de su mes ÷ 100 × coeficiente de fecha especial.
-  - Ejemplo: un sábado de diciembre = sábado normal de la base × 1,06; el 24/12 (jueves) = jueves normal × 1,06 × 0,40.
+  - Ejemplo: un sábado de diciembre = sábado normal de la base × 1,11; el 24/12 (jueves) = jueves normal × 1,11 × 0,40.
   - Feriados: tabla de Configuración → 5. Tarjetas, sin "Nochebuena" ni "Fin de año" (no son feriados). Hay que cargar los de 2027.
   - Los parámetros los da el CBC en GET /proyeccion/parametros (solo lectura); el parte de Google los lee de ahí.
 - Pendiente: foto diaria de la proyección para medir el error (la del día 1 mide el método); fechas propias de cada empresa.
